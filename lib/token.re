@@ -717,6 +717,8 @@ Plain:
         SyckLevel *plvl;
         int parentIndent;
 
+        /* an empty scalar is terminated too */
+        qstr[0] = '\0';
         YYCURSOR = YYTOKEN;
         plvl = CURRENT_LEVEL();
         GET_TRUE_YAML_INDENT(parentIndent);
@@ -839,6 +841,7 @@ SingleQuote:
         int qcapa = 100;
         char *qstr = S_ALLOC_N( char, qcapa );
 
+        qstr[0] = '\0';
 SingleQuote2:
         YYTOKEN = YYCURSOR;
 
@@ -927,6 +930,7 @@ DoubleQuote:
         int qcapa = 100;
         char *qstr = S_ALLOC_N( char, qcapa );
 
+        qstr[0] = '\0';
 DoubleQuote2:
         YYTOKEN = YYCURSOR;
 
@@ -1032,6 +1036,7 @@ TransferMethod:
         int qcapa = 100;
         char *qstr = S_ALLOC_N( char, qcapa );
 
+        qstr[0] = '\0';
 TransferMethod2:
         YYTOKTMP = YYCURSOR;
 

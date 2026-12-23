@@ -83,7 +83,7 @@ void bytestring_append(bytestring_t *str, char code,
     curr += 1;
     *curr = 0;
     str->remaining = str->remaining - length;
-    assert( (str->buffer + str->length) - str->remaining );
+    assert( str->remaining >= 0 );
 }
 
 static
@@ -119,7 +119,7 @@ void bytestring_extend(bytestring_t *str, bytestring_t *ext)
             *curr ++ = *from ++;
         *curr = 0;
         str->remaining = str->remaining - length;
-        assert( (str->buffer + str->length) - str->remaining );
+        assert( str->remaining >= 0 );
     }
 }
 

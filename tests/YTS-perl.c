@@ -212,6 +212,8 @@ int main(void) {
   CuSuite *suite = SyckGetSuite();
   int count;
 
+  /* YAML::Syck is YAML 1.0 */
+  CuSetDefaultVersion(1, 0);
   CuSuiteRun/*NoJmp*/(suite); // this leaks the parser on errors
   CuSuiteSummary(suite, output);
   CuSuiteDetails(suite, output);

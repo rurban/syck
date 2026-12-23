@@ -65,27 +65,11 @@ doc     : atoms
            ((SyckParser *)parser)->root = syck_hdlr_add_node( (SyckParser *)parser, $2 );
            YYDPRINTF ((stderr, "root=%lu (%d)\n", ((SyckParser *)parser)->root, __LINE__));
         }
-        | YAML_VERSION_DIR atom_or_empty
+        | YAML_VERSION_DIR YAML_DOCSEP atom_or_empty
         {
-           int major, minor;
-           if (2 == sscanf($1, "%d.%d", &major, &minor)) {
-               YYDPRINTF ((stderr,"YAML_VERSION_DIR %d.%d\n", major, minor));
-               ((SyckParser *)parser)->version_major = major;
-               ((SyckParser *)parser)->version_minor = minor;
-           }
+           /* the lexer did set the version of the %YAML directive */
+           YYDPRINTF ((stderr,"YAML_VERSION_DIR %s\n", $1));
            syck_free_name($1);
-           ((SyckParser *)parser)->root = syck_hdlr_add_node( (SyckParser *)parser, $2 );
-           YYDPRINTF ((stderr, "root=%lu (%d)\n", ((SyckParser *)parser)->root, __LINE__));
-        }
-        | YAML_DOCSEP YAML_VERSION_DIR atom_or_empty
-        {
-           int major, minor;
-           if (2 == sscanf($2, "%d.%d", &major, &minor)) {
-               YYDPRINTF ((stderr,"YAML_VERSION_DIR %d.%d\n", major, minor));
-               ((SyckParser *)parser)->version_major = major;
-               ((SyckParser *)parser)->version_minor = minor;
-           }
-           syck_free_name($2);
            ((SyckParser *)parser)->root = syck_hdlr_add_node( (SyckParser *)parser, $3 );
            YYDPRINTF ((stderr, "root=%lu (%d)\n", ((SyckParser *)parser)->root, __LINE__));
         }
@@ -144,7 +128,7 @@ empty           : indent_open empty indent_end
                    if ( ((SyckParser *)parser)->implicit_typing == 1 )
                    {
                       (void)$1;
-                      try_tag_implicit( $2, ((SyckParser *)parser)->taguri_expansion );
+                      try_tag_implicit( (SyckParser *)parser, $2 );
                    }
                    $$ = $2;
                 }
@@ -206,7 +190,7 @@ word_rep    : YAML_TRANSFER word_rep
                (void)$1;
                if ( ((SyckParser *)parser)->implicit_typing == 1 )
                {
-                  try_tag_implicit( $2, ((SyckParser *)parser)->taguri_expansion );
+                  try_tag_implicit( (SyckParser *)parser, $2 );
                }
                $$ = $2;
             }
@@ -321,6 +305,11 @@ in_implicit_seq : basic_seq
  * Inline sequences
  */
 inline_seq	: '[' in_inline_seq ']'
+                {
+                    $$ = $2;
+                    $$->data.list->style = seq_inline;
+                }
+		| '[' in_inline_seq ',' ']'
                 {
                     $$ = $2;
                     $$->data.list->style = seq_inline;
@@ -465,6 +454,11 @@ basic_mapping	: atoms ':' atom_or_empty
                 ;
 
 inline_map	: '{' in_inline_map '}'
+                {
+                    $$ = $2;
+                    $$->data.pairs->style = map_inline;
+                }
+                | '{' in_inline_map ',' '}'
                 {
                     $$ = $2;
                     $$->data.pairs->style = map_inline;

@@ -10,8 +10,9 @@
 #ifndef SYCK_H
 #define SYCK_H
 
+/* The latest supported YAML version, and the default */
 #define SYCK_YAML_MAJOR 1
-#define SYCK_YAML_MINOR 0
+#define SYCK_YAML_MINOR 2
 
 #define SYCK_VERSION    "0.70"
 #define YAML_DOMAIN     "yaml.org,2002"
@@ -347,7 +348,10 @@ struct _syck_parser {
     /* Implicit typing flag */
     int implicit_typing, taguri_expansion;
     unsigned doctype;
+    /* The %YAML directive of the document, or 0 */
     int version_major, version_minor;
+    /* The YAML version of documents without a %YAML directive */
+    int default_major, default_minor;
     /* Scripting language function to handle nodes */
     SyckNodeHandler handler;
     /* Error handler */
@@ -418,8 +422,10 @@ struct _syck_emitter {
     int use_header;
     /* Force version? */
     //int use_version;
-    /* from SyckParser */
+    /* Emit this %YAML directive, from SyckParser */
     int version_major, version_minor;
+    /* The YAML version without a %YAML directive */
+    int default_major, default_minor;
     unsigned doctype;
     /* Sort hash keys */
     int sort_keys;
@@ -519,10 +525,13 @@ EXPORT __attribute__warn_unused_result__
 int syck_try_implicit( SyckNode *n );
 EXPORT __attribute__warn_unused_result__
 char *syck_type_id_to_uri( char *type_id );
-EXPORT void try_tag_implicit( SyckNode *n, int taguri );
+EXPORT void try_tag_implicit( const SyckParser *p, SyckNode *n );
 EXPORT __attribute__warn_unused_result__
 __attribute__returns_nonnull__
 const char *syck_match_implicit( const char *str, size_t len );
+EXPORT __attribute__warn_unused_result__
+__attribute__returns_nonnull__
+const char *syck_match_implicit_version( const char *str, size_t len, int major, int minor );
 
 /*
  * API prototypes
@@ -545,6 +554,7 @@ EXPORT void syck_emitter_permit_duplicate_refs( SyckEmitter *e, int );
 EXPORT __attribute__warn_unused_result__
 SYMID syck_emitter_mark_node( SyckEmitter *e, st_data_t );
 EXPORT void syck_emitter_ignore_id( SyckEmitter *e, SYMID );
+EXPORT void syck_emitter_set_default_version( SyckEmitter *e, int major, int minor );
 EXPORT void syck_output_handler( SyckEmitter *e, SyckOutputHandler );
 EXPORT void syck_emitter_handler( SyckEmitter *e, SyckEmitterHandler );
 EXPORT void syck_free_emitter( SyckEmitter *e );
@@ -588,6 +598,7 @@ EXPORT void syck_parser_handler( SyckParser *p, SyckNodeHandler );
 EXPORT void syck_parser_error_handler( SyckParser *p, SyckErrorHandler );
 EXPORT void syck_parser_bad_anchor_handler( SyckParser *p, SyckBadAnchorHandler );
 EXPORT void syck_parser_set_input_type( SyckParser *p, enum syck_parser_input input_type );
+EXPORT void syck_parser_set_default_version( SyckParser *p, int major, int minor );
 EXPORT void syck_parser_file( SyckParser *p, FILE *, SyckIoFileRead );
 EXPORT void syck_parser_str( SyckParser *p, char *, long, SyckIoStrRead );
 EXPORT void syck_parser_str_auto( SyckParser *p, const char *, SyckIoStrRead );

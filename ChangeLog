@@ -13,6 +13,15 @@
     are indented less than the tag or anchor. (GH #11)
   - Support the 5 BOM's. UTF-16 and UTF-32 documents are read as UTF-8.
     A BOM inside a document is a syntax error. (GH #13)
+  - YAML 1.2 is the default now, with the implicit types of its core schema:
+    only true and false are bools, octals need the 0o prefix, no base 60,
+    no commas in numbers, no timestamps, no merge and default keys.
+    A %YAML 1.1 or 1.0 directive, or syck_parser_set_default_version()
+    and syck_emitter_set_default_version() select the old types.
+    The directive is only valid for its document, and needs a ---. (GH #12)
+  - try_tag_implicit() takes the parser now. New syck_match_implicit_version().
+  - JSON-like flow collections: no space needed after a comma, nor for the
+    value of a quoted or flow key. Allow a trailing comma. (GH #12)
 
 - version: 0.60
   date: 2005-09-19

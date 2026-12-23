@@ -2122,6 +2122,137 @@ static void YtsSpecificationExamples_8_22(CuTest *tc) {
                   stream2);
 }
 
+/*
+ * GH #12: The implicit types of the YAML 1.2 core schema, and the old types
+ * with a %YAML directive or as default version.
+ */
+static void YtsImplicitVersions(CuTest *tc) {
+#define TAG(type) "tag:yaml.org,2002:" type
+#define IMPLICITS \
+  "- yes\n"       \
+  "- True\n"      \
+  "- FALSE\n"     \
+  "- 0o17\n"      \
+  "- 017\n"       \
+  "- 0x1F\n"      \
+  "- 1:30\n"      \
+  "- 1,000\n"     \
+  "- 1e3\n"       \
+  "- .5\n"        \
+  "- -.inf\n"     \
+  "- 2001-12-14\n" \
+  "- <<\n"        \
+  "- ~\n"
+  TestNode seq12[] = {{T_STR, TAG("str"), "yes", NULL, 0},
+                      {T_STR, TAG("bool#yes"), "True", NULL, 0},
+                      {T_STR, TAG("bool#no"), "FALSE", NULL, 0},
+                      {T_STR, TAG("int#oct"), "0o17", NULL, 0},
+                      {T_STR, TAG("int"), "017", NULL, 0},
+                      {T_STR, TAG("int#hex"), "0x1F", NULL, 0},
+                      {T_STR, TAG("str"), "1:30", NULL, 0},
+                      {T_STR, TAG("str"), "1,000", NULL, 0},
+                      {T_STR, TAG("float#exp"), "1e3", NULL, 0},
+                      {T_STR, TAG("float#fix"), ".5", NULL, 0},
+                      {T_STR, TAG("float#neginf"), "-.inf", NULL, 0},
+                      {T_STR, TAG("str"), "2001-12-14", NULL, 0},
+                      {T_STR, TAG("str"), "<<", NULL, 0},
+                      {T_STR, TAG("null"), "~", NULL, 0},
+                      end_node};
+  TestNode seq11[] = {{T_STR, TAG("bool#yes"), "yes", NULL, 0},
+                      {T_STR, TAG("bool#yes"), "True", NULL, 0},
+                      {T_STR, TAG("bool#no"), "FALSE", NULL, 0},
+                      {T_STR, TAG("str"), "0o17", NULL, 0},
+                      {T_STR, TAG("int#oct"), "017", NULL, 0},
+                      {T_STR, TAG("int#hex"), "0x1F", NULL, 0},
+                      {T_STR, TAG("int#base60"), "1:30", NULL, 0},
+                      {T_STR, TAG("int"), "1,000", NULL, 0},
+                      {T_STR, TAG("str"), "1e3", NULL, 0},
+                      {T_STR, TAG("str"), ".5", NULL, 0},
+                      {T_STR, TAG("float#neginf"), "-.inf", NULL, 0},
+                      {T_STR, TAG("timestamp#ymd"), "2001-12-14", NULL, 0},
+                      {T_STR, TAG("merge"), "<<", NULL, 0},
+                      {T_STR, TAG("null"), "~", NULL, 0},
+                      end_node};
+  TestNode stream12[] = {{T_SEQ, 0, 0, seq12, 0}, end_node};
+  TestNode stream11[] = {{T_SEQ, 0, 0, seq11, 0}, end_node};
+  /* The %YAML directive is only valid for its document */
+  TestNode yes11[] = {{T_STR, TAG("bool#yes"), "yes", NULL, 0}, end_node};
+  TestNode yes12[] = {{T_STR, TAG("str"), "yes", NULL, 0}, end_node};
+  TestNode docs[] = {
+      {T_SEQ, 0, 0, yes11, 0}, {T_SEQ, 0, 0, yes12, 0}, end_node};
+
+  /* The latest version is the default */
+  CuStreamCompare(tc, IMPLICITS, stream12);
+  CuStreamCompare(tc, "%YAML 1.2\n---\n" IMPLICITS, stream12);
+  CuStreamCompare(tc, "%YAML 1.1\n---\n" IMPLICITS, stream11);
+  CuStreamCompare(tc, "%YAML 1.0 # with a comment\n  # and more\n---\n" IMPLICITS, stream11);
+  CuStreamCompare(tc, "--- %YAML:1.0\n" IMPLICITS, stream11);
+  CuStreamCompare(tc, "%YAML 1.1\n---\n- yes\n...\n---\n- yes\n", docs);
+  CuRoundTrip(tc, stream12);
+
+  CuSetDefaultVersion(1, 1);
+  CuStreamCompare(tc, IMPLICITS, stream11);
+  CuStreamCompare(tc, "%YAML 1.2\n---\n" IMPLICITS, stream12);
+  CuRoundTrip(tc, stream11);
+  CuSetDefaultVersion(SYCK_YAML_MAJOR, SYCK_YAML_MINOR);
+
+  CuAssertStrEquals(tc, "str", (char *)syck_match_implicit("on", 2));
+  CuAssertStrEquals(tc, "bool#yes", (char *)syck_match_implicit_version("on", 2, 1, 1));
+  CuAssertStrEquals(tc, "bool#yes", (char *)syck_match_implicit_version("on", 2, 1, 0));
+  CuAssertStrEquals(tc, "str", (char *)syck_match_implicit_version("on", 2, 1, 3));
+#undef IMPLICITS
+#undef TAG
+}
+
+/*
+ * GH #12: JSON-like flow collections.
+ * YTS: 5C5M, 5KJE, 5T43, 5MUD, ZXT5, CTN5, 9JBA
+ */
+static void YtsFlowJson(CuTest *tc) {
+  TestNode seq[] = {
+      {T_STR, 0, "1", NULL, 0}, {T_STR, 0, "2", NULL, 0}, end_node};
+  TestNode json[] = {{T_STR, 0, "a", NULL, 0}, {T_STR, 0, "1", NULL, 0},
+                     {T_STR, 0, "b", NULL, 0}, {T_SEQ, 0, 0, seq, 0},
+                     end_node};
+  TestNode json_stream[] = {{T_MAP, 0, 0, json, 0}, end_node};
+  TestNode seq_stream[] = {{T_SEQ, 0, 0, seq, 0}, end_node};
+  TestNode pair[] = {
+      {T_STR, 0, "key", NULL, 0}, {T_STR, 0, "value", NULL, 0}, end_node};
+  TestNode pair2[] = {
+      {T_STR, 0, "key", NULL, 0}, {T_STR, 0, ":value", NULL, 0}, end_node};
+  TestNode flowkey[] = {
+      {T_SEQ, 0, 0, seq, 0}, {T_STR, 0, "value", NULL, 0}, end_node};
+  TestNode pairs[] = {{T_MAP, 0, 0, pair, 0}, {T_MAP, 0, 0, pair2, 0},
+                      {T_MAP, 0, 0, flowkey, 0}, end_node};
+  TestNode pairs_stream[] = {{T_SEQ, 0, 0, pairs, 0}, end_node};
+  TestNode map_stream[] = {{T_MAP, 0, 0, pair, 0}, end_node};
+  /* not in a block mapping, and not with a plain key */
+  TestNode plain[] = {
+      {T_STR, 0, "a,b", NULL, 0}, {T_STR, 0, "c,d", NULL, 0}, end_node};
+  TestNode plain_stream[] = {{T_MAP, 0, 0, plain, 0}, end_node};
+  TestNode plainkey[] = {
+      {T_STR, 0, "a:1", NULL, 0}, {T_STR, 0, "", NULL, 0}, end_node};
+  TestNode plainkey_stream[] = {{T_MAP, 0, 0, plainkey, 0}, end_node};
+  const char *invalid[] = {"[ 1, 2, , ]\n", "[ , 1, 2 ]\n", "[ 1, 2 ]#invalid\n",
+                           "[ \"key\"\n  :value ]\n", "\"key\":value\n"};
+
+  CuStreamCompare(tc, "{\"a\":1,\"b\":[1,2]}\n", json_stream);
+  /* a single trailing comma */
+  CuStreamCompare(tc, "[ 1, 2, ]\n", seq_stream);
+  CuStreamCompare(tc, "[1 ,2,]\n", seq_stream);
+  CuStreamCompare(tc, "{ a: 1, b: [1,2], }\n", json_stream);
+  /* no space needed for the value of a quoted or flow key */
+  CuStreamCompare(tc, "[ \"key\":value, 'key'::value, [1,2]:value ]\n", pairs_stream);
+  CuStreamCompare(tc, "{ \"key\"\n  :value }\n", map_stream);
+  CuStreamCompare(tc, "a,b: c,d\n", plain_stream);
+  CuStreamCompare(tc, "{a:1}\n", plainkey_stream);
+  CuRoundTrip(tc, json_stream);
+
+  for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+    CuParseFails(tc, invalid[i], strlen(invalid[i]));
+  }
+}
+
 #ifdef DEBUG_NEW
 /*
  * Example 6.12 Separation Spaces
@@ -2215,6 +2346,8 @@ static CuSuite *SyckGetSuite(void) {
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_43);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_47);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_8_22);
+  SUITE_ADD_TEST(suite, YtsImplicitVersions);
+  SUITE_ADD_TEST(suite, YtsFlowJson);
 #ifdef DEBUG_NEW
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_6_12);
 #endif

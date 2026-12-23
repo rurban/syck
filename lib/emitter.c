@@ -114,6 +114,8 @@ syck_new_emitter(void)
     e->use_header = 0;
     e->version_major = 0;
     e->version_minor = 0;
+    e->default_major = SYCK_YAML_MAJOR;
+    e->default_minor = SYCK_YAML_MINOR;
     e->doctype = 0;
     e->sort_keys = 0;
     e->anchor_format = NULL;
@@ -259,6 +261,18 @@ void
 syck_output_handler( SyckEmitter *e, SyckOutputHandler hdlr )
 {
     e->output_handler = hdlr;
+}
+
+/*
+ * The YAML version of the implicit types, without a %YAML directive.
+ * The default is the latest version 1.2. Set it to 1.1 or 1.0 for readers
+ * of the old types, as with syck_parser_set_default_version().
+ */
+void
+syck_emitter_set_default_version( SyckEmitter *e, int major, int minor )
+{
+    e->default_major = major;
+    e->default_minor = minor;
 }
 
 void
@@ -712,7 +726,14 @@ void syck_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style force_
     }
 
     scan = syck_scan_scalar( force_width, str, len );
-    implicit = (char *)syck_match_implicit( str, len );
+    if ( e->version_major || e->version_minor )
+    {
+        implicit = (char *)syck_match_implicit_version( str, len, e->version_major, e->version_minor );
+    }
+    else
+    {
+        implicit = (char *)syck_match_implicit_version( str, len, e->default_major, e->default_minor );
+    }
 
     /* quote strings which default to implicits */
     implicit = syck_taguri( YAML_DOMAIN, implicit, strlen( implicit ) );

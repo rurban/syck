@@ -192,6 +192,8 @@ syck_new_parser(void)
     //p->lvl_idx = 0;
     //p->version_major = 0;
     //p->version_minor = 0;
+    p->default_major = SYCK_YAML_MAJOR;
+    p->default_minor = SYCK_YAML_MINOR;
     syck_parser_reset_levels( p );
     return p;
 }
@@ -329,6 +331,20 @@ syck_parser_set_input_type( SyckParser *p, enum syck_parser_input input_type )
 {
     assert(p);
     p->input_type = input_type;
+}
+
+/*
+ * The YAML version of documents without a %YAML directive.
+ * The default is the latest version 1.2. Set it to 1.1 or 1.0 for the old
+ * implicit types: yes, no, on and off as bools, octals without the 0o prefix,
+ * ints and floats with base 60 or commas, timestamps, merge and default keys.
+ */
+void
+syck_parser_set_default_version( SyckParser *p, int major, int minor )
+{
+    assert(p);
+    p->default_major = major;
+    p->default_minor = minor;
 }
 
 void
@@ -703,6 +719,9 @@ syck_parse( SyckParser *p )
     assert(p);
     syck_st_free( p );
     syck_parser_reset_levels( p );
+    /* a %YAML directive is only valid for its document */
+    p->version_major = 0;
+    p->version_minor = 0;
     syckparse( p );
     DPRINTF ((stderr, "DEBUG %s root=%lu\n", __FUNCTION__, p->root));
     return p->root;

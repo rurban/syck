@@ -58,6 +58,14 @@
 #define FORCE_NEXT_TOKEN(tok)    parser->force_token = tok;
 
 /*
+ * The version of a "%YAML 1.2" or old "%YAML:1.0" directive
+ * is needed for the implicit types of the document.
+ */
+#define SET_VERSION(dir) \
+        parser->version_major = (dir)[6] - '0'; \
+        parser->version_minor = (dir)[8] - '0'
+
+/*
  * No token of the grammar, to fail with a syntax error.
  */
 #define YAML_INVALID    1
@@ -140,7 +148,7 @@
         sycklval->nodeData = n; \
         if ( parser->implicit_typing == 1 ) \
         { \
-            try_tag_implicit( sycklval->nodeData, parser->taguri_expansion ); \
+            try_tag_implicit( parser, sycklval->nodeData ); \
         } \
         return YAML_PLAIN; \
     }
@@ -301,7 +309,18 @@ sycklex( YYSTYPE *sycklval, SyckParser *parser )
         case syck_yaml_utf16be:
         case syck_yaml_utf32:
         case syck_yaml_utf32be:
-            return sycklex_yaml_utf8( sycklval, parser );
+        {
+            int tok = sycklex_yaml_utf8( sycklval, parser );
+            parser->last_token = tok;
+            /* a quoted scalar is a JSON-like key in a flow collection */
+            if ( tok == YAML_PLAIN &&
+                 ( sycklval->nodeData->data.str->style == scalar_1quote ||
+                   sycklval->nodeData->data.str->style == scalar_2quote ) )
+            {
+                parser->last_token = '"';
+            }
+            return tok;
+        }
 
         case syck_bytecode_utf8:
             return sycklex_bytecode_utf8( sycklval, parser );
@@ -348,7 +367,6 @@ ISEQC = "]" ;
 IMAPO = "{" ;
 IMAPC = "}" ;
 CDELIMS = ( ISEQC | IMAPC ) ;
-ICOMMA = ( "," ENDSPC ) ;
 ALLX = ( ":" ENDSPC ) ;
 DIR = "%" YWORDP+ ":" YWORDP+ ;
 YBLOCK = [>|] [-+0-9]* ENDSPC ;
@@ -409,7 +427,23 @@ NULL                {   SyckLevel *lvl = CURRENT_LEVEL();
                     }
 
 VERSION_DIR         {   sycklval->name = syck_strndup( YYTOKEN + 6, YYCURSOR - YYTOKEN - 7);
+                        SET_VERSION( YYTOKEN );
                         DPRINTF ((stderr, "DEBUG '%%YAML %s'\n", sycklval->name));
+                        /* stay in the header, up to the --- on the next lines */
+                        if ( *YYCURSOR == '#' && !is_newline( YYCURSOR - 1 ) )
+                        {
+                            YYCURSOR++;
+                            eat_comments( parser );
+                        }
+                        if ( is_newline( YYCURSOR - 1 ) )
+                        {
+                            NEWLINE( YYCURSOR - 1 );
+                        }
+                        else if ( is_newline( YYCURSOR ) )
+                        {
+                            NEWLINE( YYCURSOR );
+                            YYCURSOR = YYLINEPTR;
+                        }
                         return YAML_VERSION_DIR;
                     }
 
@@ -467,6 +501,12 @@ YINDENT             {   /* Isolate spaces */
                         /* Ignore indentation inside inlines */
                         if ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap )
                         {
+                            /* The implicit key of a single pair in a flow sequence
+                               must be on one line. See the ":" below */
+                            if ( lvl->status == syck_lvl_iseq )
+                            {
+                                parser->last_token = 0;
+                            }
                             goto Document;
                         }
 
@@ -510,7 +550,37 @@ IMAPO               {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                     }
 
 CDELIMS             {   POP_LEVEL();
+                        /* a comment needs a space before */
+                        if ( *YYCURSOR == '#' )
+                        {
+                            return YAML_INVALID;
+                        }
                         return YYTOKEN[0];
+                    }
+
+","                 {   /* no space needed in a flow collection */
+                        if ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap )
+                        {
+                            return YYTOKEN[0];
+                        }
+                        ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        lvl->anctag = 0;
+                        goto Plain;
+                    }
+
+":"                 {   /*
+                         * JSON-like: no space needed for the value of a quoted scalar
+                         * or flow collection as key in a flow collection.
+                         */
+                        if ( ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap ) &&
+                             ( parser->last_token == '"' || parser->last_token == ']' ||
+                               parser->last_token == '}' ) )
+                        {
+                            return YYTOKEN[0];
+                        }
+                        ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        lvl->anctag = 0;
+                        goto Plain;
                     }
 
 [:,] ENDSPC         {   if ( *YYTOKEN == ':' && lvl->status != syck_lvl_imap && lvl->status != syck_lvl_iseq )
@@ -607,11 +677,20 @@ Directive:
 
 /*!re2c
 
-DIR                 {   goto Directive; }
+DIR                 {   if ( strncmp( YYTOKTMP, "%YAML:", 6 ) == 0 && YYCURSOR - YYTOKTMP == 9 &&
+                             isdigit( (unsigned char)YYTOKTMP[6] ) && YYTOKTMP[7] == '.' &&
+                             isdigit( (unsigned char)YYTOKTMP[8] ) )
+                        {
+                            SET_VERSION( YYTOKTMP );
+                        }
+                        goto Directive;
+                    }
 
 SPCTAB+             {   goto Directive; }
 
-VERSION_DIR         {   goto Directive; }
+VERSION_DIR         {   SET_VERSION( YYTOKTMP );
+                        goto Directive;
+                    }
 
 ANY                 {   YYCURSOR = YYTOKTMP;
                         return YAML_DOCSEP;
@@ -689,7 +768,7 @@ ALLX                {
                         RETURN_IMPLICIT();
                     }
 
-ICOMMA              {   if ( plvl->status != syck_lvl_iseq && plvl->status != syck_lvl_imap )
+"," ENDSPC?         {   if ( plvl->status != syck_lvl_iseq && plvl->status != syck_lvl_imap )
                         {
                             PLAIN_NOT_INL();
                         }

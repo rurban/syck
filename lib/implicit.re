@@ -16,14 +16,28 @@
 #define YYLIMIT     limit
 #define YYFILL(n)   {}
 
+static const char *syck_match_implicit11( const char *str, size_t len );
+static const char *syck_match_implicit12( const char *str, size_t len );
+
 void
-try_tag_implicit( SyckNode *n, int taguri )
+try_tag_implicit( const SyckParser *p, SyckNode *n )
 {
     const char *tid = "";
+    const int taguri = p->taguri_expansion;
     switch ( n->kind )
     {
         case syck_str_kind:
-            tid = syck_match_implicit( n->data.str->ptr, n->data.str->len );
+            /* the %YAML directive of the document overrides the default */
+            if ( p->version_major || p->version_minor )
+            {
+                tid = syck_match_implicit_version( n->data.str->ptr, n->data.str->len,
+                                                   p->version_major, p->version_minor );
+            }
+            else
+            {
+                tid = syck_match_implicit_version( n->data.str->ptr, n->data.str->len,
+                                                   p->default_major, p->default_minor );
+            }
             break;
 
         case syck_seq_kind:
@@ -48,7 +62,31 @@ try_tag_implicit( SyckNode *n, int taguri )
     }
 }
 
+/*
+ * The implicit type of a plain scalar with the latest YAML version.
+ */
 const char *syck_match_implicit( const char *str, size_t len )
+{
+    return syck_match_implicit_version( str, len, SYCK_YAML_MAJOR, SYCK_YAML_MINOR );
+}
+
+/*
+ * The implicit type of a plain scalar with the given YAML version.
+ * YAML 1.2 changed the types to its core schema.
+ */
+const char *syck_match_implicit_version( const char *str, size_t len, int major, int minor )
+{
+    if ( major < 1 || ( major == 1 && minor < 2 ) )
+    {
+        return syck_match_implicit11( str, len );
+    }
+    return syck_match_implicit12( str, len );
+}
+
+/*
+ * The types of YAML 1.0 and 1.1.
+ */
+static const char *syck_match_implicit11( const char *str, size_t len )
 {
     char *marker;
     char *cursor = (char *)str;
@@ -68,7 +106,11 @@ HEX = [0-9a-fA-F,] ;
 OCT = [0-7,] ;
 INTHEX = SIGN? "0x" HEX+ ;
 INTOCT = SIGN? "0" OCT+ ;
-INTOCT12 = SIGN? "0o" OCT+ ;
+INTHEX12 = "0x" [0-9a-fA-F]+ ;
+INTOCT12 = "0o" [0-7]+ ;
+INT12 = SIGN? DIGIT+ ;
+FLOATFIX12 = SIGN? ( "." DIGIT+ | DIGIT+ "." DIGIT* ) ;
+FLOATEXP12 = SIGN? ( "." DIGIT+ | DIGIT+ ( "." DIGIT* )? ) [eE] SIGN? DIGIT+ ;
 INTSIXTY = SIGN? DIGIT DIGITSC* ( ":" [0-5]? DIGIT )+ ;
 INTCANON = SIGN? ( "0" | [1-9] DIGITSC* ) ;
 FLOATFIX = SIGN? DIGIT DIGITSC* "." DIGITSC* ;
@@ -94,11 +136,8 @@ DEFAULTKEY = "=" ;
 NULLTYPE NULL       {   return "null"; }
 BOOLYES NULL        {   return "bool#yes"; }
 BOOLNO NULL         {   return "bool#no"; }
-BOOLYES12 NULL      {   return "bool#yes"; }
-BOOLNO12 NULL       {   return "bool#no"; }
 INTHEX NULL         {   return "int#hex"; }
 INTOCT NULL         {   return "int#oct"; }
-INTOCT12 NULL       {   return "int#oct"; }
 INTSIXTY NULL       {   return "int#base60"; }
 INTCANON NULL       {   return "int"; }
 FLOATFIX NULL       {   return "float#fix"; }
@@ -113,6 +152,37 @@ TIMESPACED NULL     {   return "timestamp#spaced"; }
 TIMECANON NULL      {   return "timestamp"; }
 DEFAULTKEY NULL     {   return "default"; }
 MERGE NULL          {   return "merge"; }
+ANY                 {   return "str"; }
+
+*/
+
+}
+
+/*
+ * The YAML 1.2 core schema.
+ * Only true and false are bools, octals need the 0o prefix. No ints or floats
+ * with base 60 or commas, no timestamps, no merge and default keys.
+ * See https://yaml.org/spec/1.2.2/#103-core-schema
+ */
+static const char *syck_match_implicit12( const char *str, size_t len )
+{
+    char *marker;
+    char *cursor = (char *)str;
+    const char *limit = str + len;
+
+/*!re2c
+
+NULLTYPE NULL       {   return "null"; }
+BOOLYES12 NULL      {   return "bool#yes"; }
+BOOLNO12 NULL       {   return "bool#no"; }
+INTHEX12 NULL       {   return "int#hex"; }
+INTOCT12 NULL       {   return "int#oct"; }
+INT12 NULL          {   return "int"; }
+FLOATFIX12 NULL     {   return "float#fix"; }
+FLOATEXP12 NULL     {   return "float#exp"; }
+FLOATINF NULL       {   return "float#inf"; }
+FLOATNEGINF NULL    {   return "float#neginf"; }
+FLOATNAN NULL       {   return "float#nan"; }
 ANY                 {   return "str"; }
 
 */

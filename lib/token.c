@@ -61,6 +61,14 @@
 #define FORCE_NEXT_TOKEN(tok)    parser->force_token = tok;
 
 /*
+ * The version of a "%YAML 1.2" or old "%YAML:1.0" directive
+ * is needed for the implicit types of the document.
+ */
+#define SET_VERSION(dir) \
+        parser->version_major = (dir)[6] - '0'; \
+        parser->version_minor = (dir)[8] - '0'
+
+/*
  * No token of the grammar, to fail with a syntax error.
  */
 #define YAML_INVALID    1
@@ -143,7 +151,7 @@
         sycklval->nodeData = n; \
         if ( parser->implicit_typing == 1 ) \
         { \
-            try_tag_implicit( sycklval->nodeData, parser->taguri_expansion ); \
+            try_tag_implicit( parser, sycklval->nodeData ); \
         } \
         return YAML_PLAIN; \
     }
@@ -304,7 +312,18 @@ sycklex( YYSTYPE *sycklval, SyckParser *parser )
         case syck_yaml_utf16be:
         case syck_yaml_utf32:
         case syck_yaml_utf32be:
-            return sycklex_yaml_utf8( sycklval, parser );
+        {
+            int tok = sycklex_yaml_utf8( sycklval, parser );
+            parser->last_token = tok;
+            /* a quoted scalar is a JSON-like key in a flow collection */
+            if ( tok == YAML_PLAIN &&
+                 ( sycklval->nodeData->data.str->style == scalar_1quote ||
+                   sycklval->nodeData->data.str->style == scalar_2quote ) )
+            {
+                parser->last_token = '"';
+            }
+            return tok;
+        }
 
         case syck_bytecode_utf8:
             return sycklex_bytecode_utf8( sycklval, parser );
@@ -334,7 +353,7 @@ sycklex_yaml_utf8( YYSTYPE *sycklval, SyckParser *parser )
         return t;
     }
 
-#line 359 "token.re"
+#line 377 "token.re"
 
 
     if ( YYLINEPTR != YYCURSOR )
@@ -347,7 +366,7 @@ Header:
     YYTOKEN = YYCURSOR;
 
 
-#line 350 "token.c"
+#line 369 "token.c"
 {
 	YYCTYPE yych;
 	unsigned int yyaccept = 0;
@@ -367,17 +386,17 @@ Header:
 	}
 yy1:
 	++YYCURSOR;
-#line 405 "token.re"
+#line 423 "token.re"
 	{   SyckLevel *lvl = CURRENT_LEVEL();
                         ENSURE_YAML_IEND(lvl, -1);
                         YYPOS(0);
                         return 0;
                     }
-#line 376 "token.c"
+#line 395 "token.c"
 yy2:
 	++YYCURSOR;
 yy3:
-#line 424 "token.re"
+#line 458 "token.re"
 	{   if ( IS_BOM( YYTOKEN ) )
                         {
                             /* A BOM may only start a document */
@@ -394,7 +413,7 @@ yy3:
                         YYPOS(0);
                         goto Document;
                     }
-#line 397 "token.c"
+#line 416 "token.c"
 yy4:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
@@ -405,11 +424,11 @@ yy4:
 		default: goto yy5;
 	}
 yy5:
-#line 420 "token.re"
+#line 454 "token.re"
 	{   doc_level = YYCURSOR - YYLINEPTR;
                         goto Header;
                     }
-#line 412 "token.c"
+#line 431 "token.c"
 yy6:
 	yyaccept = 0;
 	YYMARKER = ++YYCURSOR;
@@ -422,11 +441,11 @@ yy6:
 		default: goto yy7;
 	}
 yy7:
-#line 416 "token.re"
+#line 450 "token.re"
 	{   GOBBLE_UP_YAML_INDENT( doc_level, YYTOKEN );
                         goto Header;
                     }
-#line 429 "token.c"
+#line 448 "token.c"
 yy8:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -435,11 +454,11 @@ yy8:
 	}
 yy9:
 	++YYCURSOR;
-#line 401 "token.re"
+#line 419 "token.re"
 	{   eat_comments( parser );
                         goto Header;
                     }
-#line 442 "token.c"
+#line 461 "token.c"
 yy10:
 	yyaccept = 1;
 	yych = *(YYMARKER = ++YYCURSOR);
@@ -525,7 +544,7 @@ yy21:
 yy22:
 	++YYCURSOR;
 yy23:
-#line 372 "token.re"
+#line 390 "token.re"
 	{   SyckLevel *lvl = CURRENT_LEVEL();
                         if ( lvl->status == syck_lvl_header )
                         {
@@ -539,7 +558,7 @@ yy23:
                             return 0;
                         }
                     }
-#line 542 "token.c"
+#line 561 "token.c"
 yy24:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -557,7 +576,7 @@ yy25:
 yy26:
 	++YYCURSOR;
 yy27:
-#line 386 "token.re"
+#line 404 "token.re"
 	{   SyckLevel *lvl = CURRENT_LEVEL();
                         parser->doctype += syck_doctype_end;
                         if ( lvl->status == syck_lvl_header )
@@ -572,7 +591,7 @@ yy27:
                         }
                         return 0;
                     }
-#line 575 "token.c"
+#line 594 "token.c"
 yy28:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -632,12 +651,28 @@ yy34:
 yy35:
 	++YYCURSOR;
 yy36:
-#line 411 "token.re"
+#line 429 "token.re"
 	{   sycklval->name = syck_strndup( YYTOKEN + 6, YYCURSOR - YYTOKEN - 7);
+                        SET_VERSION( YYTOKEN );
                         DPRINTF ((stderr, "DEBUG '%%YAML %s'\n", sycklval->name));
+                        /* stay in the header, up to the --- on the next lines */
+                        if ( *YYCURSOR == '#' && !is_newline( YYCURSOR - 1 ) )
+                        {
+                            YYCURSOR++;
+                            eat_comments( parser );
+                        }
+                        if ( is_newline( YYCURSOR - 1 ) )
+                        {
+                            NEWLINE( YYCURSOR - 1 );
+                        }
+                        else if ( is_newline( YYCURSOR ) )
+                        {
+                            NEWLINE( YYCURSOR );
+                            YYCURSOR = YYLINEPTR;
+                        }
                         return YAML_VERSION_DIR;
                     }
-#line 640 "token.c"
+#line 675 "token.c"
 yy37:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -653,7 +688,7 @@ yy38:
 		default: goto yy36;
 	}
 }
-#line 441 "token.re"
+#line 475 "token.re"
 
 
 Document:
@@ -667,7 +702,7 @@ Document:
         YYTOKEN = YYCURSOR;
 
 
-#line 670 "token.c"
+#line 705 "token.c"
 {
 	YYCTYPE yych;
 	unsigned int yyaccept = 0;
@@ -685,30 +720,30 @@ Document:
 		case '&': goto yy52;
 		case '\'': goto yy53;
 		case '*': goto yy54;
-		case ',':
-		case ':': goto yy55;
+		case ',': goto yy55;
 		case '-':
-		case '?': goto yy56;
+		case '?': goto yy57;
+		case ':': goto yy58;
 		case '>':
-		case '|': goto yy57;
-		case '[': goto yy58;
+		case '|': goto yy60;
+		case '[': goto yy61;
 		case ']':
-		case '}': goto yy59;
-		case '{': goto yy60;
+		case '}': goto yy62;
+		case '{': goto yy63;
 		default: goto yy41;
 	}
 yy40:
 	++YYCURSOR;
-#line 586 "token.re"
+#line 656 "token.re"
 	{   ENSURE_YAML_IEND(lvl, -1);
                         YYPOS(0);
                         return 0;
                     }
-#line 707 "token.c"
+#line 742 "token.c"
 yy41:
 	++YYCURSOR;
 yy42:
-#line 591 "token.re"
+#line 661 "token.re"
 	{   if ( IS_BOM( YYTOKEN ) )
                         {
                             /* not inside a document */
@@ -718,7 +753,7 @@ yy42:
                         lvl->anctag = 0;
                         goto Plain;
                     }
-#line 721 "token.c"
+#line 756 "token.c"
 yy43:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
@@ -729,9 +764,9 @@ yy43:
 		default: goto yy44;
 	}
 yy44:
-#line 584 "token.re"
+#line 654 "token.re"
 	{   goto Document; }
-#line 734 "token.c"
+#line 769 "token.c"
 yy45:
 	yyaccept = 0;
 	YYMARKER = ++YYCURSOR;
@@ -740,11 +775,11 @@ yy45:
 	switch (yych) {
 		case '\n':
 		case ' ': goto yy45;
-		case '\r': goto yy61;
+		case '\r': goto yy64;
 		default: goto yy46;
 	}
 yy46:
-#line 455 "token.re"
+#line 489 "token.re"
 	{   /* Isolate spaces */
                         int indt_len;
                         GOBBLE_UP_YAML_INDENT( indt_len, YYTOKEN );
@@ -760,6 +795,12 @@ yy46:
                         /* Ignore indentation inside inlines */
                         if ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap )
                         {
+                            /* The implicit key of a single pair in a flow sequence
+                               must be on one line. See the ":" below */
+                            if ( lvl->status == syck_lvl_iseq )
+                            {
+                                parser->last_token = 0;
+                            }
                             goto Document;
                         }
 
@@ -787,7 +828,7 @@ yy46:
                         }
                         return YAML_INDENT;
                     }
-#line 790 "token.c"
+#line 831 "token.c"
 yy47:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -797,27 +838,27 @@ yy47:
 yy48:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '!': goto yy63;
+		case '!': goto yy66;
 		default: goto yy49;
 	}
 yy49:
-#line 562 "token.re"
+#line 632 "token.re"
 	{   goto TransferMethod; }
-#line 806 "token.c"
+#line 847 "token.c"
 yy50:
 	++YYCURSOR;
-#line 568 "token.re"
+#line 638 "token.re"
 	{   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl->anctag = 0;
                         goto DoubleQuote; }
-#line 813 "token.c"
+#line 854 "token.c"
 yy51:
 	++YYCURSOR;
-#line 580 "token.re"
+#line 650 "token.re"
 	{   eat_comments( parser );
                         goto Document;
                     }
-#line 820 "token.c"
+#line 861 "token.c"
 yy52:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -884,16 +925,16 @@ yy52:
 		case 'w':
 		case 'x':
 		case 'y':
-		case 'z': goto yy64;
+		case 'z': goto yy67;
 		default: goto yy42;
 	}
 yy53:
 	++YYCURSOR;
-#line 564 "token.re"
+#line 634 "token.re"
 	{   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl->anctag = 0;
                         goto SingleQuote; }
-#line 896 "token.c"
+#line 937 "token.c"
 yy54:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -960,34 +1001,72 @@ yy54:
 		case 'w':
 		case 'x':
 		case 'y':
-		case 'z': goto yy66;
+		case 'z': goto yy69;
 		default: goto yy42;
 	}
 yy55:
 	yyaccept = 1;
 	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
-		case '\n': goto yy68;
-		case '\r': goto yy70;
-		case ' ': goto yy71;
-		default: goto yy42;
+		case '\n': goto yy71;
+		case '\r': goto yy73;
+		case ' ': goto yy74;
+		default: goto yy56;
 	}
 yy56:
-	yyaccept = 1;
+#line 561 "token.re"
+	{   /* no space needed in a flow collection */
+                        if ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap )
+                        {
+                            return YYTOKEN[0];
+                        }
+                        ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        lvl->anctag = 0;
+                        goto Plain;
+                    }
+#line 1027 "token.c"
+yy57:
+	yyaccept = 2;
 	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
-		case '\n': goto yy72;
-		case '\r': goto yy74;
-		case ' ': goto yy75;
+		case '\n': goto yy75;
+		case '\r': goto yy77;
+		case ' ': goto yy78;
 		default: goto yy42;
 	}
-yy57:
-	yyaccept = 1;
+yy58:
+	yyaccept = 3;
 	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
-		case '\n': goto yy76;
-		case '\r': goto yy78;
-		case ' ': goto yy79;
+		case '\n': goto yy71;
+		case '\r': goto yy73;
+		case ' ': goto yy74;
+		default: goto yy59;
+	}
+yy59:
+#line 571 "token.re"
+	{   /*
+                         * JSON-like: no space needed for the value of a quoted scalar
+                         * or flow collection as key in a flow collection.
+                         */
+                        if ( ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap ) &&
+                             ( parser->last_token == '"' || parser->last_token == ']' ||
+                               parser->last_token == '}' ) )
+                        {
+                            return YYTOKEN[0];
+                        }
+                        ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        lvl->anctag = 0;
+                        goto Plain;
+                    }
+#line 1062 "token.c"
+yy60:
+	yyaccept = 2;
+	yych = *(YYMARKER = ++YYCURSOR);
+	switch (yych) {
+		case '\n': goto yy79;
+		case '\r': goto yy81;
+		case ' ': goto yy82;
 		case '+':
 		case '-':
 		case '0':
@@ -999,57 +1078,63 @@ yy57:
 		case '6':
 		case '7':
 		case '8':
-		case '9': goto yy80;
+		case '9': goto yy83;
 		default: goto yy42;
 	}
-yy58:
+yy61:
 	++YYCURSOR;
-#line 498 "token.re"
+#line 538 "token.re"
 	{   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl = CURRENT_LEVEL();
                         lvl->anctag = 0;
                         ADD_LEVEL(lvl->spaces + 1, syck_lvl_iseq);
                         return YYTOKEN[0];
                     }
-#line 1014 "token.c"
-yy59:
+#line 1093 "token.c"
+yy62:
 	++YYCURSOR;
-#line 512 "token.re"
+#line 552 "token.re"
 	{   POP_LEVEL();
+                        /* a comment needs a space before */
+                        if ( *YYCURSOR == '#' )
+                        {
+                            return YAML_INVALID;
+                        }
                         return YYTOKEN[0];
                     }
-#line 1021 "token.c"
-yy60:
+#line 1105 "token.c"
+yy63:
 	++YYCURSOR;
-#line 505 "token.re"
+#line 545 "token.re"
 	{   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl = CURRENT_LEVEL();
                         lvl->anctag = 0;
                         ADD_LEVEL(lvl->spaces + 1, syck_lvl_imap);
                         return YYTOKEN[0];
                     }
-#line 1031 "token.c"
-yy61:
+#line 1115 "token.c"
+yy64:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
 		case '\n': goto yy45;
-		default: goto yy62;
+		default: goto yy65;
 	}
-yy62:
+yy65:
 	YYCURSOR = YYMARKER;
-	if (yyaccept == 0) {
-		goto yy46;
-	} else {
-		goto yy42;
+	switch (yyaccept) {
+		case 0: goto yy46;
+		case 1: goto yy56;
+		case 2: goto yy42;
+		default: goto yy59;
 	}
-yy63:
+yy66:
 	++YYCURSOR;
-#line 561 "token.re"
+#line 631 "token.re"
 	{   goto TransferMethod; }
-#line 1051 "token.c"
-yy64:
+#line 1136 "token.c"
+yy67:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
@@ -1117,11 +1202,11 @@ yy64:
 		case 'w':
 		case 'x':
 		case 'y':
-		case 'z': goto yy64;
-		default: goto yy65;
+		case 'z': goto yy67;
+		default: goto yy68;
 	}
-yy65:
-#line 542 "token.re"
+yy68:
+#line 612 "token.re"
 	{   sycklval->name = syck_strndup( YYTOKEN + 1, YYCURSOR - YYTOKEN - 1 );
                         DPRINTF ((stderr, "DEBUG Anchor '%s' %p\n", sycklval->name, sycklval->name));
 
@@ -1133,8 +1218,8 @@ yy65:
                         syck_hdlr_remove_anchor(parser, sycklval->name);
                         return YAML_ANCHOR;
                     }
-#line 1136 "token.c"
-yy66:
+#line 1221 "token.c"
+yy69:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
@@ -1202,22 +1287,22 @@ yy66:
 		case 'w':
 		case 'x':
 		case 'y':
-		case 'z': goto yy66;
-		default: goto yy67;
+		case 'z': goto yy69;
+		default: goto yy70;
 	}
-yy67:
-#line 554 "token.re"
+yy70:
+#line 624 "token.re"
 	{   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl->anctag = 0;
                         sycklval->name = syck_strndup( YYTOKEN + 1, YYCURSOR - YYTOKEN - 1 );
                         DPRINTF ((stderr, "DEBUG Alias '%s'\n", sycklval->name));
                         return YAML_ALIAS;
                     }
-#line 1216 "token.c"
-yy68:
+#line 1301 "token.c"
+yy71:
 	++YYCURSOR;
-yy69:
-#line 516 "token.re"
+yy72:
+#line 586 "token.re"
 	{   if ( *YYTOKEN == ':' && lvl->status != syck_lvl_imap && lvl->status != syck_lvl_iseq )
                         {
                             lvl->status = syck_lvl_map;
@@ -1226,25 +1311,25 @@ yy69:
                         YYPOS(1);
                         return YYTOKEN[0];
                     }
-#line 1229 "token.c"
-yy70:
+#line 1314 "token.c"
+yy73:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy68;
-		default: goto yy62;
+		case '\n': goto yy71;
+		default: goto yy65;
 	}
-yy71:
+yy74:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case ' ': goto yy71;
-		default: goto yy69;
+		case ' ': goto yy74;
+		default: goto yy72;
 	}
-yy72:
+yy75:
 	++YYCURSOR;
-yy73:
-#line 525 "token.re"
+yy76:
+#line 595 "token.re"
 	{   ENSURE_YAML_IOPEN(lvl, YYTOKEN - YYLINEPTR, 1);
                         lvl->anctag = 0;
                         FORCE_NEXT_TOKEN(YAML_IOPEN);
@@ -1261,25 +1346,25 @@ yy73:
                         }
                         return YYTOKEN[0];
                     }
-#line 1264 "token.c"
-yy74:
+#line 1349 "token.c"
+yy77:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy72;
-		default: goto yy62;
+		case '\n': goto yy75;
+		default: goto yy65;
 	}
-yy75:
+yy78:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case ' ': goto yy75;
-		default: goto yy73;
+		case ' ': goto yy78;
+		default: goto yy76;
 	}
-yy76:
+yy79:
 	++YYCURSOR;
-yy77:
-#line 572 "token.re"
+yy80:
+#line 642 "token.re"
 	{   lvl->anctag = 0;
                         if ( is_newline( YYCURSOR - 1 ) )
                         {
@@ -1287,29 +1372,29 @@ yy77:
                         }
                         goto ScalarBlock;
                     }
-#line 1290 "token.c"
-yy78:
+#line 1375 "token.c"
+yy81:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy76;
-		default: goto yy62;
+		case '\n': goto yy79;
+		default: goto yy65;
 	}
-yy79:
+yy82:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case ' ': goto yy79;
-		default: goto yy77;
+		case ' ': goto yy82;
+		default: goto yy80;
 	}
-yy80:
+yy83:
 	++YYCURSOR;
 	if ((YYLIMIT - YYCURSOR) < 2) YYFILL(2);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy76;
-		case '\r': goto yy78;
-		case ' ': goto yy79;
+		case '\n': goto yy79;
+		case '\r': goto yy81;
+		case ' ': goto yy82;
 		case '+':
 		case '-':
 		case '0':
@@ -1321,11 +1406,11 @@ yy80:
 		case '6':
 		case '7':
 		case '8':
-		case '9': goto yy80;
-		default: goto yy62;
+		case '9': goto yy83;
+		default: goto yy65;
 	}
 }
-#line 601 "token.re"
+#line 671 "token.re"
 
     }
 
@@ -1334,43 +1419,43 @@ Directive:
         YYTOKTMP = YYCURSOR;
 
 
-#line 1337 "token.c"
+#line 1422 "token.c"
 {
 	YYCTYPE yych;
 	if ((YYLIMIT - YYCURSOR) < 11) YYFILL(11);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case 0x00: goto yy82;
+		case 0x00: goto yy85;
 		case '\t':
-		case ' ': goto yy85;
-		case '%': goto yy87;
-		default: goto yy83;
+		case ' ': goto yy88;
+		case '%': goto yy90;
+		default: goto yy86;
 	}
-yy82:
+yy85:
 	YYCURSOR = YYMARKER;
-	goto yy84;
-yy83:
+	goto yy87;
+yy86:
 	++YYCURSOR;
-yy84:
-#line 616 "token.re"
+yy87:
+#line 695 "token.re"
 	{   YYCURSOR = YYTOKTMP;
                         return YAML_DOCSEP;
                     }
-#line 1359 "token.c"
-yy85:
+#line 1444 "token.c"
+yy88:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
 		case '\t':
-		case ' ': goto yy85;
-		default: goto yy86;
+		case ' ': goto yy88;
+		default: goto yy89;
 	}
-yy86:
-#line 612 "token.re"
+yy89:
+#line 689 "token.re"
 	{   goto Directive; }
-#line 1372 "token.c"
-yy87:
+#line 1457 "token.c"
+yy90:
 	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
 		case '.':
@@ -1447,15 +1532,15 @@ yy87:
 		case 'w':
 		case 'x':
 		case 'y':
-		case 'z': goto yy88;
-		case 'Y': goto yy90;
-		default: goto yy84;
+		case 'z': goto yy91;
+		case 'Y': goto yy93;
+		default: goto yy87;
 	}
-yy88:
+yy91:
 	++YYCURSOR;
 	if ((YYLIMIT - YYCURSOR) < 2) YYFILL(2);
 	yych = *YYCURSOR;
-yy89:
+yy92:
 	switch (yych) {
 		case '.':
 		case '/':
@@ -1531,17 +1616,17 @@ yy89:
 		case 'w':
 		case 'x':
 		case 'y':
-		case 'z': goto yy88;
-		case ':': goto yy91;
-		default: goto yy82;
+		case 'z': goto yy91;
+		case ':': goto yy94;
+		default: goto yy85;
 	}
-yy90:
+yy93:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case 'A': goto yy92;
-		default: goto yy89;
+		case 'A': goto yy95;
+		default: goto yy92;
 	}
-yy91:
+yy94:
 	yych = *++YYCURSOR;
 	switch (yych) {
 		case '.':
@@ -1619,16 +1704,16 @@ yy91:
 		case 'w':
 		case 'x':
 		case 'y':
-		case 'z': goto yy93;
-		default: goto yy82;
+		case 'z': goto yy96;
+		default: goto yy85;
 	}
-yy92:
+yy95:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case 'M': goto yy95;
-		default: goto yy89;
+		case 'M': goto yy98;
+		default: goto yy92;
 	}
-yy93:
+yy96:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
@@ -1708,41 +1793,48 @@ yy93:
 		case 'w':
 		case 'x':
 		case 'y':
-		case 'z': goto yy93;
-		default: goto yy94;
-	}
-yy94:
-#line 610 "token.re"
-	{   goto Directive; }
-#line 1717 "token.c"
-yy95:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case 'L': goto yy96;
-		default: goto yy89;
-	}
-yy96:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case ' ': goto yy97;
-		default: goto yy89;
+		case 'z': goto yy96;
+		default: goto yy97;
 	}
 yy97:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case '0':
-		case '1': goto yy98;
-		default: goto yy82;
-	}
+#line 680 "token.re"
+	{   if ( strncmp( YYTOKTMP, "%YAML:", 6 ) == 0 && YYCURSOR - YYTOKTMP == 9 &&
+                             isdigit( (unsigned char)YYTOKTMP[6] ) && YYTOKTMP[7] == '.' &&
+                             isdigit( (unsigned char)YYTOKTMP[8] ) )
+                        {
+                            SET_VERSION( YYTOKTMP );
+                        }
+                        goto Directive;
+                    }
+#line 1809 "token.c"
 yy98:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '.': goto yy99;
-		default: goto yy82;
+		case 'L': goto yy99;
+		default: goto yy92;
 	}
 yy99:
 	yych = *++YYCURSOR;
 	switch (yych) {
+		case ' ': goto yy100;
+		default: goto yy92;
+	}
+yy100:
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '0':
+		case '1': goto yy101;
+		default: goto yy85;
+	}
+yy101:
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '.': goto yy102;
+		default: goto yy85;
+	}
+yy102:
+	yych = *++YYCURSOR;
+	switch (yych) {
 		case '0':
 		case '1':
 		case '2':
@@ -1752,39 +1844,41 @@ yy99:
 		case '6':
 		case '7':
 		case '8':
-		case '9': goto yy100;
-		default: goto yy82;
+		case '9': goto yy103;
+		default: goto yy85;
 	}
-yy100:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case '\n': goto yy101;
-		case '\r': goto yy103;
-		case ' ': goto yy104;
-		default: goto yy82;
-	}
-yy101:
-	++YYCURSOR;
-yy102:
-#line 614 "token.re"
-	{   goto Directive; }
-#line 1771 "token.c"
 yy103:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy101;
-		default: goto yy82;
+		case '\n': goto yy104;
+		case '\r': goto yy106;
+		case ' ': goto yy107;
+		default: goto yy85;
 	}
 yy104:
+	++YYCURSOR;
+yy105:
+#line 691 "token.re"
+	{   SET_VERSION( YYTOKTMP );
+                        goto Directive;
+                    }
+#line 1865 "token.c"
+yy106:
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '\n': goto yy104;
+		default: goto yy85;
+	}
+yy107:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case ' ': goto yy104;
-		default: goto yy102;
+		case ' ': goto yy107;
+		default: goto yy105;
 	}
 }
-#line 619 "token.re"
+#line 698 "token.re"
 
 
     }
@@ -1808,41 +1902,41 @@ Plain2:
 Plain3:
 
 
-#line 1811 "token.c"
+#line 1905 "token.c"
 {
 	YYCTYPE yych;
 	unsigned int yyaccept = 0;
 	if ((YYLIMIT - YYCURSOR) < 3) YYFILL(3);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case 0x00: goto yy106;
-		case '\t': goto yy109;
-		case '\n': goto yy111;
-		case '\r': goto yy113;
-		case ' ': goto yy114;
-		case ',': goto yy115;
-		case ':': goto yy116;
-		case ']': goto yy117;
-		case '}': goto yy118;
-		default: goto yy107;
+		case 0x00: goto yy109;
+		case '\t': goto yy112;
+		case '\n': goto yy114;
+		case '\r': goto yy116;
+		case ' ': goto yy117;
+		case ',': goto yy118;
+		case ':': goto yy120;
+		case ']': goto yy121;
+		case '}': goto yy122;
+		default: goto yy110;
 	}
-yy106:
+yy109:
 	++YYCURSOR;
-#line 729 "token.re"
+#line 808 "token.re"
 	{   RETURN_IMPLICIT(); }
-#line 1833 "token.c"
-yy107:
+#line 1927 "token.c"
+yy110:
 	++YYCURSOR;
-yy108:
-#line 741 "token.re"
+yy111:
+#line 820 "token.re"
 	{   QUOTECATS(qstr, qcapa, qidx, YYTOKEN, YYCURSOR - YYTOKEN);
                         goto Plain2;
                     }
-#line 1841 "token.c"
-yy109:
+#line 1935 "token.c"
+yy112:
 	++YYCURSOR;
-yy110:
-#line 731 "token.re"
+yy113:
+#line 810 "token.re"
 	{   if ( qidx == 0 )
                         {
                             goto Plain2;
@@ -1852,20 +1946,20 @@ yy110:
                             goto Plain3;
                         }
                     }
-#line 1855 "token.c"
-yy111:
+#line 1949 "token.c"
+yy114:
 	yyaccept = 0;
 	YYMARKER = ++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
 		case '\n':
-		case ' ': goto yy111;
-		case '\r': goto yy119;
-		default: goto yy112;
+		case ' ': goto yy114;
+		case '\r': goto yy123;
+		default: goto yy115;
 	}
-yy112:
-#line 643 "token.re"
+yy115:
+#line 722 "token.re"
 	{   int indt_len;
                         char *tok = YYTOKEN;
                         GOBBLE_UP_YAML_INDENT( indt_len, tok );
@@ -1900,91 +1994,29 @@ yy112:
 
                         goto Plain2;
                     }
-#line 1903 "token.c"
-yy113:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case '\n': goto yy111;
-		default: goto yy108;
-	}
-yy114:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case '#': goto yy121;
-		default: goto yy110;
-	}
-yy115:
-	yyaccept = 1;
-	yych = *(YYMARKER = ++YYCURSOR);
-	switch (yych) {
-		case '\n': goto yy122;
-		case '\r': goto yy124;
-		case ' ': goto yy125;
-		default: goto yy108;
-	}
+#line 1997 "token.c"
 yy116:
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '\n': goto yy114;
+		default: goto yy111;
+	}
+yy117:
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '#': goto yy125;
+		default: goto yy113;
+	}
+yy118:
 	yyaccept = 1;
 	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
 		case '\n': goto yy126;
-		case '\r': goto yy128;
-		case ' ': goto yy129;
-		default: goto yy108;
+		case '\r': goto yy127;
+		default: goto yy129;
 	}
-yy117:
-	++YYCURSOR;
-#line 714 "token.re"
-	{   if ( plvl->status != syck_lvl_iseq )
-                        {
-                            PLAIN_NOT_INL();
-                        }
-                        else
-                        {
-                            PLAIN_IS_INL();
-                        }
-                        RETURN_IMPLICIT();
-                    }
-#line 1947 "token.c"
-yy118:
-	++YYCURSOR;
-#line 703 "token.re"
-	{   if ( plvl->status != syck_lvl_imap )
-                        {
-                            PLAIN_NOT_INL();
-                        }
-                        else
-                        {
-                            PLAIN_IS_INL();
-                        }
-                        RETURN_IMPLICIT();
-                    }
-#line 1961 "token.c"
 yy119:
-	++YYCURSOR;
-	if (YYLIMIT <= YYCURSOR) YYFILL(1);
-	yych = *YYCURSOR;
-	switch (yych) {
-		case '\n': goto yy111;
-		default: goto yy120;
-	}
-yy120:
-	YYCURSOR = YYMARKER;
-	if (yyaccept == 0) {
-		goto yy112;
-	} else {
-		goto yy108;
-	}
-yy121:
-	++YYCURSOR;
-#line 725 "token.re"
-	{   eat_comments( parser );
-                        RETURN_IMPLICIT();
-                    }
-#line 1983 "token.c"
-yy122:
-	++YYCURSOR;
-yy123:
-#line 692 "token.re"
+#line 771 "token.re"
 	{   if ( plvl->status != syck_lvl_iseq && plvl->status != syck_lvl_imap )
                         {
                             PLAIN_NOT_INL();
@@ -1995,25 +2027,88 @@ yy123:
                         }
                         RETURN_IMPLICIT();
                     }
-#line 1998 "token.c"
-yy124:
-	yych = *++YYCURSOR;
+#line 2030 "token.c"
+yy120:
+	yyaccept = 2;
+	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
-		case '\n': goto yy122;
-		default: goto yy120;
+		case '\n': goto yy130;
+		case '\r': goto yy132;
+		case ' ': goto yy133;
+		default: goto yy111;
 	}
-yy125:
+yy121:
+	++YYCURSOR;
+#line 793 "token.re"
+	{   if ( plvl->status != syck_lvl_iseq )
+                        {
+                            PLAIN_NOT_INL();
+                        }
+                        else
+                        {
+                            PLAIN_IS_INL();
+                        }
+                        RETURN_IMPLICIT();
+                    }
+#line 2053 "token.c"
+yy122:
+	++YYCURSOR;
+#line 782 "token.re"
+	{   if ( plvl->status != syck_lvl_imap )
+                        {
+                            PLAIN_NOT_INL();
+                        }
+                        else
+                        {
+                            PLAIN_IS_INL();
+                        }
+                        RETURN_IMPLICIT();
+                    }
+#line 2067 "token.c"
+yy123:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case ' ': goto yy125;
-		default: goto yy123;
+		case '\n': goto yy114;
+		default: goto yy124;
 	}
+yy124:
+	YYCURSOR = YYMARKER;
+	switch (yyaccept) {
+		case 0: goto yy115;
+		case 1: goto yy119;
+		default: goto yy111;
+	}
+yy125:
+	++YYCURSOR;
+#line 804 "token.re"
+	{   eat_comments( parser );
+                        RETURN_IMPLICIT();
+                    }
+#line 2089 "token.c"
 yy126:
 	++YYCURSOR;
+	goto yy119;
 yy127:
-#line 678 "token.re"
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '\n': goto yy126;
+		default: goto yy124;
+	}
+yy128:
+	++YYCURSOR;
+	if (YYLIMIT <= YYCURSOR) YYFILL(1);
+	yych = *YYCURSOR;
+yy129:
+	switch (yych) {
+		case ' ': goto yy128;
+		default: goto yy119;
+	}
+yy130:
+	++YYCURSOR;
+yy131:
+#line 757 "token.re"
 	{
                         /*
                          * A multiline plain scalar cannot be used as an implicit mapping key.
@@ -2027,23 +2122,23 @@ yy127:
                         }
                         RETURN_IMPLICIT();
                     }
-#line 2030 "token.c"
-yy128:
+#line 2125 "token.c"
+yy132:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy126;
-		default: goto yy120;
+		case '\n': goto yy130;
+		default: goto yy124;
 	}
-yy129:
+yy133:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case ' ': goto yy129;
-		default: goto yy127;
+		case ' ': goto yy133;
+		default: goto yy131;
 	}
 }
-#line 745 "token.re"
+#line 824 "token.re"
 
     }
 
@@ -2057,22 +2152,22 @@ SingleQuote2:
         YYTOKEN = YYCURSOR;
 
 
-#line 2060 "token.c"
+#line 2155 "token.c"
 {
 	YYCTYPE yych;
 	if ((YYLIMIT - YYCURSOR) < 2) YYFILL(2);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case 0x00: goto yy131;
-		case '\n': goto yy135;
-		case '\r': goto yy137;
-		case '\'': goto yy138;
-		default: goto yy133;
+		case 0x00: goto yy135;
+		case '\n': goto yy139;
+		case '\r': goto yy141;
+		case '\'': goto yy142;
+		default: goto yy137;
 	}
-yy131:
+yy135:
 	++YYCURSOR;
-yy132:
-#line 803 "token.re"
+yy136:
+#line 882 "token.re"
 	{   SyckLevel *lvl;
                         SyckNode *n = syck_alloc_str();
                         lvl = CURRENT_LEVEL();
@@ -2095,27 +2190,27 @@ yy132:
                         sycklval->nodeData = n;
                         return YAML_PLAIN;
                     }
-#line 2098 "token.c"
-yy133:
+#line 2193 "token.c"
+yy137:
 	++YYCURSOR;
-yy134:
-#line 826 "token.re"
+yy138:
+#line 905 "token.re"
 	{   QUOTECAT(qstr, qcapa, qidx, *(YYCURSOR - 1));
                         goto SingleQuote2;
                     }
-#line 2106 "token.c"
-yy135:
+#line 2201 "token.c"
+yy139:
 	YYMARKER = ++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
 		case '\n':
-		case ' ': goto yy135;
-		case '\r': goto yy139;
-		default: goto yy136;
+		case ' ': goto yy139;
+		case '\r': goto yy143;
+		default: goto yy140;
 	}
-yy136:
-#line 759 "token.re"
+yy140:
+#line 838 "token.re"
 	{   int indt_len;
                         int nl_count = 0;
                         SyckLevel *lvl;
@@ -2155,39 +2250,39 @@ yy136:
 
                         goto SingleQuote2;
                     }
-#line 2158 "token.c"
-yy137:
+#line 2253 "token.c"
+yy141:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy135;
-		default: goto yy134;
+		case '\n': goto yy139;
+		default: goto yy138;
 	}
-yy138:
+yy142:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\'': goto yy141;
-		default: goto yy132;
+		case '\'': goto yy145;
+		default: goto yy136;
 	}
-yy139:
+yy143:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy135;
-		default: goto yy140;
+		case '\n': goto yy139;
+		default: goto yy144;
 	}
-yy140:
+yy144:
 	YYCURSOR = YYMARKER;
-	goto yy136;
-yy141:
+	goto yy140;
+yy145:
 	++YYCURSOR;
-#line 799 "token.re"
+#line 878 "token.re"
 	{   QUOTECAT(qstr, qcapa, qidx, '\'');
                         goto SingleQuote2;
                     }
-#line 2188 "token.c"
+#line 2283 "token.c"
 }
-#line 830 "token.re"
+#line 909 "token.re"
 
 
     }
@@ -2205,7 +2300,7 @@ DoubleQuote2:
 
 
 
-#line 2208 "token.c"
+#line 2303 "token.c"
 {
 	YYCTYPE yych;
 	unsigned int yyaccept = 0;
@@ -2213,15 +2308,15 @@ DoubleQuote2:
 	yych = *YYCURSOR;
 	switch (yych) {
 		case 0x00:
-		case '"': goto yy143;
-		case '\n': goto yy146;
-		case '\r': goto yy148;
-		case '\\': goto yy149;
-		default: goto yy144;
+		case '"': goto yy147;
+		case '\n': goto yy150;
+		case '\r': goto yy152;
+		case '\\': goto yy153;
+		default: goto yy148;
 	}
-yy143:
+yy147:
 	++YYCURSOR;
-#line 911 "token.re"
+#line 990 "token.re"
 	{   SyckLevel *lvl;
                         SyckNode *n = syck_alloc_str();
                         lvl = CURRENT_LEVEL();
@@ -2244,28 +2339,28 @@ yy143:
                         sycklval->nodeData = n;
                         return YAML_PLAIN;
                     }
-#line 2247 "token.c"
-yy144:
+#line 2342 "token.c"
+yy148:
 	++YYCURSOR;
-yy145:
-#line 934 "token.re"
+yy149:
+#line 1013 "token.re"
 	{   QUOTECAT(qstr, qcapa, qidx, *(YYCURSOR - 1));
                         goto DoubleQuote2;
                     }
-#line 2255 "token.c"
-yy146:
+#line 2350 "token.c"
+yy150:
 	yyaccept = 0;
 	YYMARKER = ++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
 		case '\n':
-		case ' ': goto yy146;
-		case '\r': goto yy150;
-		default: goto yy147;
+		case ' ': goto yy150;
+		case '\r': goto yy154;
+		default: goto yy151;
 	}
-yy147:
-#line 848 "token.re"
+yy151:
+#line 927 "token.re"
 	{   int indt_len;
                         int nl_count = 0;
                         SyckLevel *lvl;
@@ -2309,20 +2404,20 @@ yy147:
                         keep_nl = 1;
                         goto DoubleQuote2;
                     }
-#line 2312 "token.c"
-yy148:
+#line 2407 "token.c"
+yy152:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy146;
-		default: goto yy145;
+		case '\n': goto yy150;
+		default: goto yy149;
 	}
-yy149:
+yy153:
 	yyaccept = 1;
 	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
-		case '\n': goto yy152;
-		case '\r': goto yy153;
-		case ' ': goto yy154;
+		case '\n': goto yy156;
+		case '\r': goto yy157;
+		case ' ': goto yy158;
 		case '"':
 		case '0':
 		case '\\':
@@ -2333,58 +2428,58 @@ yy149:
 		case 'n':
 		case 'r':
 		case 't':
-		case 'v': goto yy155;
-		case 'x': goto yy156;
-		default: goto yy145;
+		case 'v': goto yy159;
+		case 'x': goto yy160;
+		default: goto yy149;
 	}
-yy150:
+yy154:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy146;
-		default: goto yy151;
+		case '\n': goto yy150;
+		default: goto yy155;
 	}
-yy151:
+yy155:
 	YYCURSOR = YYMARKER;
 	if (yyaccept == 0) {
-		goto yy147;
+		goto yy151;
 	} else {
-		goto yy145;
+		goto yy149;
 	}
-yy152:
+yy156:
 	++YYCURSOR;
-#line 906 "token.re"
+#line 985 "token.re"
 	{   keep_nl = 0;
                         YYCURSOR--;
                         goto DoubleQuote2;
                     }
-#line 2362 "token.c"
-yy153:
+#line 2457 "token.c"
+yy157:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy152;
-		default: goto yy151;
+		case '\n': goto yy156;
+		default: goto yy155;
 	}
-yy154:
+yy158:
 	++YYCURSOR;
 	if ((YYLIMIT - YYCURSOR) < 2) YYFILL(2);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy152;
-		case '\r': goto yy153;
-		case ' ': goto yy154;
-		default: goto yy151;
+		case '\n': goto yy156;
+		case '\r': goto yy157;
+		case ' ': goto yy158;
+		default: goto yy155;
 	}
-yy155:
+yy159:
 	++YYCURSOR;
-#line 892 "token.re"
+#line 971 "token.re"
 	{   char ch = *( YYCURSOR - 1 );
                         QUOTECAT(qstr, qcapa, qidx, escape_seq( ch ));
                         goto DoubleQuote2;
                     }
-#line 2386 "token.c"
-yy156:
+#line 2481 "token.c"
+yy160:
 	yych = *++YYCURSOR;
 	switch (yych) {
 		case '0':
@@ -2408,10 +2503,10 @@ yy156:
 		case 'c':
 		case 'd':
 		case 'e':
-		case 'f': goto yy157;
-		default: goto yy151;
+		case 'f': goto yy161;
+		default: goto yy155;
 	}
-yy157:
+yy161:
 	yych = *++YYCURSOR;
 	switch (yych) {
 		case '0':
@@ -2435,12 +2530,12 @@ yy157:
 		case 'c':
 		case 'd':
 		case 'e':
-		case 'f': goto yy158;
-		default: goto yy151;
+		case 'f': goto yy162;
+		default: goto yy155;
 	}
-yy158:
+yy162:
 	++YYCURSOR;
-#line 897 "token.re"
+#line 976 "token.re"
 	{   long ch;
                         char *chr_text = syck_strndup( YYTOKEN, 4 );
                         chr_text[0] = '0';
@@ -2449,9 +2544,9 @@ yy158:
                         QUOTECAT(qstr, qcapa, qidx, ch);
                         goto DoubleQuote2;
                     }
-#line 2452 "token.c"
+#line 2547 "token.c"
 }
-#line 938 "token.re"
+#line 1017 "token.re"
 
     }
 
@@ -2465,23 +2560,23 @@ TransferMethod2:
         YYTOKTMP = YYCURSOR;
 
 
-#line 2468 "token.c"
+#line 2563 "token.c"
 {
 	YYCTYPE yych;
 	if ((YYLIMIT - YYCURSOR) < 4) YYFILL(4);
 	yych = *YYCURSOR;
 	switch (yych) {
 		case 0x00:
-		case '\n': goto yy160;
-		case '\r': goto yy164;
-		case ' ': goto yy165;
-		case '\\': goto yy166;
-		default: goto yy162;
+		case '\n': goto yy164;
+		case '\r': goto yy168;
+		case ' ': goto yy169;
+		case '\\': goto yy170;
+		default: goto yy166;
 	}
-yy160:
+yy164:
 	++YYCURSOR;
-yy161:
-#line 951 "token.re"
+yy165:
+#line 1030 "token.re"
 	{   SyckLevel *lvl;
                         YYCURSOR = YYTOKTMP;
                         if ( YYCURSOR == YYTOKEN + 1 )
@@ -2532,30 +2627,30 @@ yy161:
                         DPRINTF ((stderr, "DEBUG Transfer name '%s'\n", sycklval->name));
                         return YAML_TRANSFER;
                     }
-#line 2535 "token.c"
-yy162:
+#line 2630 "token.c"
+yy166:
 	++YYCURSOR;
-yy163:
-#line 1019 "token.re"
+yy167:
+#line 1098 "token.re"
 	{   QUOTECAT(qstr, qcapa, qidx, *(YYCURSOR - 1));
                         goto TransferMethod2;
                     }
-#line 2543 "token.c"
-yy164:
+#line 2638 "token.c"
+yy168:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy160;
-		default: goto yy163;
+		case '\n': goto yy164;
+		default: goto yy167;
 	}
-yy165:
+yy169:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case ' ': goto yy165;
-		default: goto yy161;
+		case ' ': goto yy169;
+		default: goto yy165;
 	}
-yy166:
+yy170:
 	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
 		case '"':
@@ -2568,19 +2663,19 @@ yy166:
 		case 'n':
 		case 'r':
 		case 't':
-		case 'v': goto yy167;
-		case 'x': goto yy168;
-		default: goto yy163;
+		case 'v': goto yy171;
+		case 'x': goto yy172;
+		default: goto yy167;
 	}
-yy167:
+yy171:
 	++YYCURSOR;
-#line 1005 "token.re"
+#line 1084 "token.re"
 	{  char ch = *( YYCURSOR - 1 );
                         QUOTECAT(qstr, qcapa, qidx, escape_seq( ch ));
                         goto TransferMethod2;
                     }
-#line 2582 "token.c"
-yy168:
+#line 2677 "token.c"
+yy172:
 	yych = *++YYCURSOR;
 	switch (yych) {
 		case '0':
@@ -2604,13 +2699,13 @@ yy168:
 		case 'c':
 		case 'd':
 		case 'e':
-		case 'f': goto yy170;
-		default: goto yy169;
+		case 'f': goto yy174;
+		default: goto yy173;
 	}
-yy169:
+yy173:
 	YYCURSOR = YYMARKER;
-	goto yy163;
-yy170:
+	goto yy167;
+yy174:
 	yych = *++YYCURSOR;
 	switch (yych) {
 		case '0':
@@ -2634,12 +2729,12 @@ yy170:
 		case 'c':
 		case 'd':
 		case 'e':
-		case 'f': goto yy171;
-		default: goto yy169;
+		case 'f': goto yy175;
+		default: goto yy173;
 	}
-yy171:
+yy175:
 	++YYCURSOR;
-#line 1010 "token.re"
+#line 1089 "token.re"
 	{   long ch;
                         char *chr_text = syck_strndup( YYTOKTMP, 4 );
                         chr_text[0] = '0';
@@ -2648,9 +2743,9 @@ yy171:
                         QUOTECAT(qstr, qcapa, qidx, ch);
                         goto TransferMethod2;
                     }
-#line 2651 "token.c"
+#line 2746 "token.c"
 }
-#line 1022 "token.re"
+#line 1101 "token.re"
 
     }
 
@@ -2697,50 +2792,50 @@ ScalarBlock2:
         YYTOKEN = YYCURSOR;
 
 
-#line 2700 "token.c"
+#line 2795 "token.c"
 {
 	YYCTYPE yych;
 	unsigned int yyaccept = 0;
 	if ((YYLIMIT - YYCURSOR) < 13) YYFILL(13);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case 0x00: goto yy173;
-		case '\n': goto yy176;
-		case '\r': goto yy178;
-		case '#': goto yy179;
-		case '%': goto yy180;
-		case '-': goto yy181;
-		default: goto yy174;
+		case 0x00: goto yy177;
+		case '\n': goto yy180;
+		case '\r': goto yy182;
+		case '#': goto yy183;
+		case '%': goto yy184;
+		case '-': goto yy185;
+		default: goto yy178;
 	}
-yy173:
+yy177:
 	++YYCURSOR;
-#line 1160 "token.re"
+#line 1239 "token.re"
 	{   YYCURSOR--;
                         POP_LEVEL();
                         RETURN_YAML_BLOCK();
                     }
-#line 2722 "token.c"
-yy174:
+#line 2817 "token.c"
+yy178:
 	++YYCURSOR;
-yy175:
-#line 1189 "token.re"
+yy179:
+#line 1268 "token.re"
 	{   QUOTECAT(qstr, qcapa, qidx, *YYTOKEN);
                         goto ScalarBlock2;
                     }
-#line 2730 "token.c"
-yy176:
+#line 2825 "token.c"
+yy180:
 	yyaccept = 0;
 	YYMARKER = ++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
 		case '\n':
-		case ' ': goto yy176;
-		case '\r': goto yy182;
-		default: goto yy177;
+		case ' ': goto yy180;
+		case '\r': goto yy186;
+		default: goto yy181;
 	}
-yy177:
-#line 1069 "token.re"
+yy181:
+#line 1148 "token.re"
 	{   char *pacer;
                         char *tok = YYTOKEN;
                         int indt_len = 0, fold_nl = 0, nl_begin = 0;
@@ -2816,16 +2911,16 @@ yy177:
                         }
                         goto ScalarBlock2;
                     }
-#line 2819 "token.c"
-yy178:
+#line 2914 "token.c"
+yy182:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy176;
-		default: goto yy175;
+		case '\n': goto yy180;
+		default: goto yy179;
 	}
-yy179:
+yy183:
 	++YYCURSOR;
-#line 1146 "token.re"
+#line 1225 "token.re"
 	{   lvl = CURRENT_LEVEL();
                         if ( lvl->status != syck_lvl_block )
                         {
@@ -2838,72 +2933,72 @@ yy179:
                         }
                         goto ScalarBlock2;
                     }
-#line 2841 "token.c"
-yy180:
+#line 2936 "token.c"
+yy184:
 	yyaccept = 1;
 	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
-		case 'Y': goto yy184;
-		default: goto yy175;
+		case 'Y': goto yy188;
+		default: goto yy179;
 	}
-yy181:
+yy185:
 	yyaccept = 1;
 	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
-		case '-': goto yy185;
-		default: goto yy175;
+		case '-': goto yy189;
+		default: goto yy179;
 	}
-yy182:
+yy186:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy176;
-		default: goto yy183;
-	}
-yy183:
-	YYCURSOR = YYMARKER;
-	switch (yyaccept) {
-		case 0: goto yy177;
-		case 1: goto yy175;
-		default: goto yy202;
-	}
-yy184:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case 'A': goto yy186;
-		default: goto yy183;
-	}
-yy185:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case '-': goto yy187;
-		default: goto yy183;
-	}
-yy186:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case 'M': goto yy188;
-		default: goto yy183;
+		case '\n': goto yy180;
+		default: goto yy187;
 	}
 yy187:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case '\n': goto yy189;
-		case '\r': goto yy191;
-		case ' ': goto yy192;
-		default: goto yy183;
+	YYCURSOR = YYMARKER;
+	switch (yyaccept) {
+		case 0: goto yy181;
+		case 1: goto yy179;
+		default: goto yy206;
 	}
 yy188:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case 'L': goto yy193;
-		default: goto yy183;
+		case 'A': goto yy190;
+		default: goto yy187;
 	}
 yy189:
-	++YYCURSOR;
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '-': goto yy191;
+		default: goto yy187;
+	}
 yy190:
-#line 1165 "token.re"
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case 'M': goto yy192;
+		default: goto yy187;
+	}
+yy191:
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '\n': goto yy193;
+		case '\r': goto yy195;
+		case ' ': goto yy196;
+		default: goto yy187;
+	}
+yy192:
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case 'L': goto yy197;
+		default: goto yy187;
+	}
+yy193:
+	++YYCURSOR;
+yy194:
+#line 1244 "token.re"
 	{   if ( YYTOKEN == YYLINEPTR )
                         {
                             if ( blockType == BLOCK_FOLD && qidx > 0 )
@@ -2923,41 +3018,41 @@ yy190:
                             goto ScalarBlock2;
                         }
                     }
-#line 2926 "token.c"
-yy191:
+#line 3021 "token.c"
+yy195:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy189;
-		default: goto yy183;
+		case '\n': goto yy193;
+		default: goto yy187;
 	}
-yy192:
+yy196:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case ' ': goto yy192;
-		default: goto yy190;
+		case ' ': goto yy196;
+		default: goto yy194;
 	}
-yy193:
+yy197:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case ' ': goto yy194;
-		default: goto yy183;
+		case ' ': goto yy198;
+		default: goto yy187;
 	}
-yy194:
+yy198:
 	yych = *++YYCURSOR;
 	switch (yych) {
 		case '0':
-		case '1': goto yy195;
-		default: goto yy183;
+		case '1': goto yy199;
+		default: goto yy187;
 	}
-yy195:
+yy199:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '.': goto yy196;
-		default: goto yy183;
+		case '.': goto yy200;
+		default: goto yy187;
 	}
-yy196:
+yy200:
 	yych = *++YYCURSOR;
 	switch (yych) {
 		case '0':
@@ -2969,74 +3064,74 @@ yy196:
 		case '6':
 		case '7':
 		case '8':
-		case '9': goto yy197;
-		default: goto yy183;
-	}
-yy197:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case '\n': goto yy198;
-		case '\r': goto yy199;
-		case ' ': goto yy200;
-		default: goto yy183;
-	}
-yy198:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case '\n': goto yy201;
-		case '\r': goto yy203;
-		case ' ': goto yy204;
-		default: goto yy183;
-	}
-yy199:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case '\n': goto yy198;
-		default: goto yy183;
-	}
-yy200:
-	yych = *++YYCURSOR;
-	switch (yych) {
-		case '\n': goto yy201;
-		case '\r': goto yy203;
-		case ' ': goto yy205;
-		default: goto yy183;
+		case '9': goto yy201;
+		default: goto yy187;
 	}
 yy201:
-	++YYCURSOR;
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '\n': goto yy202;
+		case '\r': goto yy203;
+		case ' ': goto yy204;
+		default: goto yy187;
+	}
 yy202:
-#line 1185 "token.re"
-	{   YYCURSOR = YYTOKEN;
-                        return YAML_VERSION_DIR;
-                    }
-#line 3012 "token.c"
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '\n': goto yy205;
+		case '\r': goto yy207;
+		case ' ': goto yy208;
+		default: goto yy187;
+	}
 yy203:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy201;
-		default: goto yy183;
+		case '\n': goto yy202;
+		default: goto yy187;
 	}
 yy204:
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '\n': goto yy205;
+		case '\r': goto yy207;
+		case ' ': goto yy209;
+		default: goto yy187;
+	}
+yy205:
+	++YYCURSOR;
+yy206:
+#line 1264 "token.re"
+	{   YYCURSOR = YYTOKEN;
+                        return YAML_VERSION_DIR;
+                    }
+#line 3107 "token.c"
+yy207:
+	yych = *++YYCURSOR;
+	switch (yych) {
+		case '\n': goto yy205;
+		default: goto yy187;
+	}
+yy208:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case ' ': goto yy204;
-		default: goto yy202;
+		case ' ': goto yy208;
+		default: goto yy206;
 	}
-yy205:
+yy209:
 	yyaccept = 2;
 	YYMARKER = ++YYCURSOR;
 	if ((YYLIMIT - YYCURSOR) < 2) YYFILL(2);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy201;
-		case '\r': goto yy203;
-		case ' ': goto yy205;
-		default: goto yy202;
+		case '\n': goto yy205;
+		case '\r': goto yy207;
+		case ' ': goto yy209;
+		default: goto yy206;
 	}
 }
-#line 1194 "token.re"
+#line 1273 "token.re"
 
     }
 
@@ -3052,60 +3147,60 @@ Comment:
         YYTOKEN = YYCURSOR;
 
 
-#line 3055 "token.c"
+#line 3150 "token.c"
 {
 	YYCTYPE yych;
 	if ((YYLIMIT - YYCURSOR) < 2) YYFILL(2);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case 0x00: goto yy207;
-		case '\n': goto yy211;
-		case '\r': goto yy212;
-		default: goto yy209;
+		case 0x00: goto yy211;
+		case '\n': goto yy215;
+		case '\r': goto yy216;
+		default: goto yy213;
 	}
-yy207:
+yy211:
 	++YYCURSOR;
-yy208:
-#line 1210 "token.re"
+yy212:
+#line 1289 "token.re"
 	{   YYCURSOR = YYTOKEN;
                         return;
                     }
-#line 3073 "token.c"
-yy209:
+#line 3168 "token.c"
+yy213:
 	++YYCURSOR;
-yy210:
-#line 1214 "token.re"
+yy214:
+#line 1293 "token.re"
 	{   goto Comment;
                     }
-#line 3080 "token.c"
-yy211:
+#line 3175 "token.c"
+yy215:
 	YYMARKER = ++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy211;
-		case '\r': goto yy213;
-		default: goto yy208;
+		case '\n': goto yy215;
+		case '\r': goto yy217;
+		default: goto yy212;
 	}
-yy212:
+yy216:
 	yych = *++YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy211;
-		default: goto yy210;
+		case '\n': goto yy215;
+		default: goto yy214;
 	}
-yy213:
+yy217:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
 	yych = *YYCURSOR;
 	switch (yych) {
-		case '\n': goto yy211;
-		default: goto yy214;
+		case '\n': goto yy215;
+		default: goto yy218;
 	}
-yy214:
+yy218:
 	YYCURSOR = YYMARKER;
-	goto yy208;
+	goto yy212;
 }
-#line 1217 "token.re"
+#line 1296 "token.re"
 
 
     }

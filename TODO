@@ -32,11 +32,11 @@
 [ ] Support old character indicators? (1.0 only), ie % for imap, @ for iseq, ...
     1.1 ? map keys
 [x] Support unnamed tagged seq's and map's
-[ ] Allow implicit entries in flow sequences without the - indicator
-[ ] Update boolean recognition (YAML 1.2 only recognizes true/false, not yes/no/on/off)
-[ ] Add a version config (see above)
-[ ] Fix octal number parsing (YAML 1.2 uses 0o prefix, not leading 0)
-[ ] Update the implicit tag resolution rules
+[x] Allow implicit entries in flow sequences without the - indicator
+[x] Update boolean recognition (YAML 1.2 only recognizes true/false, not yes/no/on/off)
+[x] Add a version config (see above)
+[x] Fix octal number parsing (YAML 1.2 uses 0o prefix, not leading 0)
+[x] Update the implicit tag resolution rules
 [x] UTF-16 support for 1.0 (via BOM)
 
 ## Syck 0.90

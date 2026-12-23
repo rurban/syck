@@ -93,6 +93,10 @@ syck_copy_handler(SyckParser *p, SyckNode *n) {
         strEQc(p->buffer, "---\n")) {
       doc->style = 1;
     }
+    /* a %YAML directive needs the --- */
+    if (p->version_major || p->version_minor) {
+      doc->style = 1;
+    }
     (void)syck_add_sym(p, (char *)doc); // as symid 1
   }
 
@@ -168,6 +172,16 @@ CuStreamCompareX(CuTest *tc, const TestNode *s1, TestNode *s2) {
   }
 }
 
+static int default_major = SYCK_YAML_MAJOR;
+static int default_minor = SYCK_YAML_MINOR;
+
+/* The YAML version of CuStreamCompare and CuRoundTrip, without a %YAML directive */
+void
+CuSetDefaultVersion(int major, int minor) {
+  default_major = major;
+  default_minor = minor;
+}
+
 void
 CuStreamCompare(CuTest *tc, const char *yaml, const TestNode *stream) {
   CuStreamCompareLen(tc, yaml, strlen(yaml), stream);
@@ -182,6 +196,7 @@ CuStreamCompareLen(CuTest *tc, const char *yaml, long len, const TestNode *strea
   /* Set up parser */
   SyckParser *parser = syck_new_parser();
   syck_parser_str(parser, (char *)yaml, len, NULL);
+  syck_parser_set_default_version(parser, default_major, default_minor);
   syck_parser_handler(parser, syck_copy_handler);
   syck_parser_error_handler(parser, NULL);
   syck_parser_implicit_typing(parser, 1);
@@ -302,6 +317,7 @@ CuRoundTrip(CuTest *tc, TestNode *stream) {
   /* Build the stream */
   syck_output_handler(emitter, test_output_handler);
   syck_emitter_handler(emitter, test_emitter_handler);
+  syck_emitter_set_default_version(emitter, default_major, default_minor);
   emitter->use_header = 1;
   emitter->bonus = cs;
   while (stream[i].type != T_END) {

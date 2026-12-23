@@ -179,13 +179,12 @@ int main(int argc, char **argv) {
    }
 
    if (testfh) {
-       if (!should_fail) { // we have no event stream on parser errors
-           if (!compare_cs(NULL, testfh, ev))
-               printf("OK test.event matches\n");
-           else {
-               printf("TODO test.event does not match\n");
-               //retval++;
-           }
+       // with a parser error the events of the nodes so far
+       if (!compare_cs(NULL, testfh, ev))
+           printf("OK test.event matches\n");
+       else {
+           printf("TODO test.event does not match\n");
+           //retval++;
        }
        fclose(testfh);
    } else {

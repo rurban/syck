@@ -341,12 +341,6 @@ void emit_stream(CuString *cs, TestNode *s) {
   while (1) {
     TestNode *n = &s[i];
     switch (n->type) {
-    case T_DOC:
-      if (n->style)
-        CuStringAppend(cs, "+DOC ---\n");
-      else
-        CuStringAppend(cs, "+DOC\n");
-      break;
     case T_STR:
       CuStringAppend(cs, "=VAL ");
       // TODO anchor
@@ -399,6 +393,73 @@ void emit_stream(CuString *cs, TestNode *s) {
   }
 }
 
+/*
+ * The nodes of the current document, which the parser did not attach to
+ * a parent yet. That is the root node, or with a parser error all the
+ * nodes so far.
+ */
+struct open_nodes {
+  SYMID *ids;
+  int count, capa;
+};
+
+static void open_nodes_remove(struct open_nodes *open, SYMID id) {
+  for (int i = open->count - 1; i >= 0; i--) {
+    if (open->ids[i] == id) {
+      open->count--;
+      S_MEMMOVE(&open->ids[i], &open->ids[i + 1], SYMID, open->count - i);
+      return;
+    }
+  }
+}
+
+/*
+ * The parse hook for the event stream, to get the events of all parsed nodes
+ * even with a parser error, when there is no root node. GH #10
+ */
+static SYMID
+syck_event_handler(SyckParser *p, SyckNode *n) {
+  struct open_nodes *open = (struct open_nodes *)p->bonus;
+  SYMID id;
+  int i;
+
+  if (n->kind == syck_seq_kind) {
+    for (i = 0; i < n->data.list->idx; i++)
+      open_nodes_remove(open, syck_seq_read(n, i));
+  } else if (n->kind == syck_map_kind) {
+    for (i = 0; i < n->data.pairs->idx; i++) {
+      open_nodes_remove(open, syck_map_read(n, map_key, i));
+      open_nodes_remove(open, syck_map_read(n, map_value, i));
+    }
+  }
+  id = syck_copy_handler(p, n);
+  if (open->count == open->capa) {
+    open->capa += 16;
+    S_REALLOC_N(open->ids, SYMID, open->capa);
+  }
+  open->ids[open->count++] = id;
+  return id;
+}
+
+/* The events of the parsed nodes of a document. Not closed with a parser error. */
+static void emit_doc_events(CuString *ev, SyckParser *p,
+                            const struct open_nodes *open, int complete) {
+  TestNode *doc;
+  if (p->syms && syck_lookup_sym(p, 1, (char **)&doc) && doc->type == T_DOC && doc->style)
+    CuStringAppend(ev, "+DOC ---\n");
+  else
+    CuStringAppend(ev, "+DOC\n");
+  for (int i = 0; i < open->count; i++) {
+    TestNode *tn;
+    if (syck_lookup_sym(p, open->ids[i], (char **)&tn)) {
+      TestNode node[2] = {*tn, end_node};
+      emit_stream(ev, node);
+    }
+  }
+  if (complete)
+    CuStringAppend(ev, "-DOC\n");
+}
+
 static void yts_parser_error_handler(SyckParser *p, const char *msg) {
   // ignore all errors when we know it should fail
   fprintf(stderr, "Error at [Line %d, Col %ld]: %s\n",
@@ -414,13 +475,16 @@ void test_yaml_and_stream(CuString *cs, const char *yaml, CuString *ev,
 {
     SyckEmitter *emitter = syck_new_emitter();
     TestNode *ystream = S_ALLOC_N(TestNode, 2);
+    struct open_nodes open = {NULL, 0, 0};
     int doc_ct = 0;
+    int failed = 0;
     int i = 0;
 
     /* Set up parser */
     SyckParser *parser = syck_new_parser();
     syck_parser_str_auto(parser, yaml, NULL);
-    syck_parser_handler(parser, syck_copy_handler);
+    syck_parser_handler(parser, syck_event_handler);
+    parser->bonus = &open;
     if (should_fail)
       syck_parser_error_handler(parser, yts_parser_error_handler);
     else
@@ -429,17 +493,25 @@ void test_yaml_and_stream(CuString *cs, const char *yaml, CuString *ev,
     syck_parser_taguri_expansion(parser, 1);
 
     emitter->headless = 1;
+    CuStringAppend(ev, "+STR\n");
 
     /* Parse all documents */
     while (1) {
         TestNode *ydoc;
-        SYMID oid = syck_parse(parser); // ie root node
+        SYMID oid;
         int res;
 
-        if (!oid) // syntax error, no nodes added
-            break;
+        open.count = 0;
+        oid = syck_parse(parser); // ie root node
         if (parser->eof == 1) // no more docs
             break;
+        /* no document without any node */
+        if (oid || open.count)
+            emit_doc_events(ev, parser, &open, oid != 0);
+        if (!oid) { // syntax error, no root node
+            failed = 1;
+            break;
+        }
 
         /* Add document to stream */
         res = syck_lookup_sym(parser, oid, (char **)&ydoc);
@@ -496,14 +568,11 @@ void test_yaml_and_stream(CuString *cs, const char *yaml, CuString *ev,
       }
       syck_emit_end(emitter);
       syck_emitter_flush(emitter, 0);
-      //puts("\n--- # Parsed Stream");
-      CuStringAppend(ev, "+STR\n");
-      emit_stream(ev, ystream);
-      if (ystream[0].type == T_DOC)
-        CuStringAppend(ev, "-DOC\n");
-      CuStringAppend(ev, "-STR\n");
     }
+    if (!failed)
+      CuStringAppend(ev, "-STR\n");
 
+    S_FREE(open.ids);
     S_FREE(ystream);
     if (parser->syms != NULL)
         st_foreach(parser->syms, syck_free_copies, 0);

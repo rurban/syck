@@ -384,6 +384,7 @@ void emit_stream(CuString *cs, TestNode *s) {
       break;
     case T_END:
       return;
+    case T_DOC:
     default:
       break;
     }

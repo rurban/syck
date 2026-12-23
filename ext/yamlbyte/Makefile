@@ -2,11 +2,14 @@
 LIBTOOL = ../../libtool
 INCDIR = ../../lib
 LIBDIR = ../../lib
+# as with the libsyck build, e.g. for a sanitizer
+CC = gcc
+CFLAGS =
 
 all: ybext
 ybext: ybext.c $(LIBDIR)/libsyck.la
-	$(LIBTOOL) --mode=compile gcc -c -fPIC -DTEST_YBEXT -I$(INCDIR) ybext.c -o ybext.lo
-	$(LIBTOOL) --mode=link gcc ybext.lo $(LIBDIR)/libsyck.la -o ybext
+	$(LIBTOOL) --mode=compile $(CC) $(CFLAGS) -c -fPIC -DTEST_YBEXT -I$(INCDIR) ybext.c -o ybext.lo
+	$(LIBTOOL) --mode=link $(CC) $(CFLAGS) ybext.lo $(LIBDIR)/libsyck.la -o ybext
 test check: ybext $(LIBDIR)/libsyck.la
 	$(LIBTOOL) --mode=execute ./ybext > ybext.trs
 	cmp ybext.exp ybext.trs

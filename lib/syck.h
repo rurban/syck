@@ -25,6 +25,23 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifndef EXPORT
+# ifdef SWIG
+#  define EXPORT extern
+# elif defined(_WIN32) && defined(ENABLE_SHARED)
+#  ifdef DLL_EXPORT
+#    define EXPORT  __declspec(dllexport)
+#  else
+#    define EXPORT  __declspec(dllimport)
+#  endif
+# elif defined(__clang__) || defined(__clang) || \
+        (defined( __GNUC__) && ((__GNUC__ * 100) + __GNUC_MINOR__) >= 303)
+#  define EXPORT __attribute__((visibility("default")))
+# else
+#  define EXPORT
+# endif
+#endif
+
 #ifdef HAVE_RUBY_ST_H
 #include <ruby.h>
 #else
@@ -482,23 +499,6 @@ struct _syck_emitter_node {
     /* Collection? */
     int is_shortcut;
 };
-
-#ifndef EXPORT
-# ifdef SWIG
-#  define EXPORT extern
-# elif defined(_WIN32) && defined(ENABLE_SHARED)
-#  ifdef DLL_EXPORT
-#    define EXPORT  __declspec(dllexport)
-#  else
-#    define EXPORT  __declspec(dllimport)
-#  endif
-# elif defined(__clang__) || defined(__clang) || \
-        (defined( __GNUC__) && ((__GNUC__ * 100) + __GNUC_MINOR__) >= 303)
-#  define EXPORT __attribute__((visibility("default")))
-# else
-#  define EXPORT
-# endif
-#endif
 
 /*
  * Handler prototypes

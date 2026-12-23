@@ -65,7 +65,8 @@ static zend_class_entry *php_syck_get_exception_base(void)
                                         sizeof(PHP_SYCK_EXCEPTION_PARENT_LC)-1, 0);
     zend_class_entry *ce = zend_hash_find_ptr(CG(class_table), key);
     zend_string_release(key);
-    return ce ? ce : zend_exception_get_default();
+    /* zend_exception_get_default() was removed with PHP 8.5 */
+    return ce ? ce : zend_ce_exception;
 }
 
 /* ---------- emitter extra ---------- */
@@ -300,6 +301,8 @@ PHP_FUNCTION(syck_load)
         return;
 
     SyckParser *p = syck_new_parser();
+    /* the YAML 1.0 types, as timestamps, merge keys, yes and no */
+    syck_parser_set_default_version(p, 1, 0);
     syck_parser_handler      (p, php_syck_handler);
     syck_parser_error_handler(p, php_syck_ehandler);
     syck_parser_implicit_typing(p, 1);
@@ -329,6 +332,7 @@ PHP_FUNCTION(syck_dump)
     ZVAL_COPY(&extra.stack[++extra.level], arg);
 
     SyckEmitter *e = syck_new_emitter();
+    syck_emitter_set_default_version(e, 1, 0);
     e->bonus = &extra;
     syck_emitter_handler(e, php_syck_emitter_handler);
     syck_output_handler (e, php_syck_output_handler);

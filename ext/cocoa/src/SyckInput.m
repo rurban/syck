@@ -236,6 +236,8 @@ id yaml_parse_raw_utf8(const char *str, long len)
     SYMID v;
     SyckParser *parser = syck_new_parser();
     
+    /* the YAML 1.0 types, as merge keys, yes and no */
+    syck_parser_set_default_version( parser, 1, 0 );
     syck_parser_str( parser, str, len, NULL );
     syck_parser_handler( parser, cocoa_syck_parse_handler );
     syck_parser_error_handler( parser, cocoa_syck_error_handler);

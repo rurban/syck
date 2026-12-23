@@ -263,6 +263,8 @@ static int syck_load(lua_State *L)
 		luaL_typeerror(L, 1, "string");
 
 	parser = syck_new_parser();
+	/* the YAML 1.0 types, as yes and no */
+	syck_parser_set_default_version(parser, 1, 0);
 	parser->bonus = S_ALLOC_N(struct parser_xtra, 1);
 
 	bonus = (struct parser_xtra *)parser->bonus;
@@ -292,6 +294,7 @@ static int syck_dump(lua_State *L)
 	struct emitter_xtra *bonus;
 
 	emitter = syck_new_emitter();
+	syck_emitter_set_default_version(emitter, 1, 0);
 	emitter->bonus = S_ALLOC_N(struct emitter_xtra, 1);
 
 

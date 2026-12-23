@@ -748,6 +748,8 @@ static SV * LoadYAML (char *s) {
 #endif
 
     parser = syck_new_parser();
+    /* the YAML 1.0 types, as merge keys, yes and no */
+    syck_parser_set_default_version(parser, 1, 0);
     syck_parser_str_auto(parser, s, NULL);
     syck_parser_handler(parser, PERL_SYCK_PARSER_HANDLER);
     syck_parser_error_handler(parser, perl_syck_error_handler);
@@ -1280,6 +1282,7 @@ DumpYAMLImpl
     }
 #endif
 
+    syck_emitter_set_default_version(emitter, 1, 0);
     emitter->headless = SvTRUE(headless);
     emitter->sort_keys = SvTRUE(sortkeys);
     emitter->anchor_format = "%d";

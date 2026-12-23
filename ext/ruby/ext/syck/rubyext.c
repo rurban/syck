@@ -841,6 +841,8 @@ syck_parser_s_alloc(VALUE class)
     VALUE pobj;
     SyckParser *parser = syck_new_parser();
 
+    /* the YAML 1.0 types, as timestamps, merge keys, yes and no */
+    syck_parser_set_default_version( parser, 1, 0 );
     parser->bonus = S_ALLOC( struct parser_xtra );
     S_MEMZERO( parser->bonus, struct parser_xtra, 1 );
 
@@ -2114,6 +2116,7 @@ syck_emitter_s_alloc(VALUE class)
     VALUE pobj;
     SyckEmitter *emitter = syck_new_emitter();
 
+    syck_emitter_set_default_version( emitter, 1, 0 );
     emitter->bonus = S_ALLOC( struct emitter_xtra );
     S_MEMZERO( emitter->bonus, struct emitter_xtra, 1 );
 

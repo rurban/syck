@@ -189,6 +189,8 @@ IoObject *IoYAML_load(IoYAML *self, IoObject *locals, IoMessage *m)
   char *str = CSTRING(s);
 
 	parser = syck_new_parser();
+	/* the YAML 1.0 types, as yes and no */
+	syck_parser_set_default_version(parser, 1, 0);
 	// parser->bonus = S_ALLOC_N(struct emitter_xtra, 1);
 
 	// bonus = (struct parser_xtra *)parser->bonus;
@@ -275,6 +277,7 @@ IoObject *IoYAML_dump(IoYAML *self, IoObject *locals, IoMessage *m)
 	IoObject *obj = IoMessage_locals_valueArgAt_(m, locals, 0);
 	SyckEmitter *emitter = syck_new_emitter();
   IoYAMLout *out = S_ALLOC(IoYAMLout);
+  syck_emitter_set_default_version(emitter, 1, 0);
   out->self = self;
   out->buffer = buffer;
   emitter->bonus = (void *)out;

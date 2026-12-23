@@ -275,11 +275,20 @@ enum syck_io_type {
     syck_io_file
 };
 
+/*
+ * The YAML encoding is detected by its BOM, defaulting to UTF-8.
+ * UTF-16 and UTF-32 are converted to UTF-8 while reading, the nodes
+ * are always UTF-8.
+ * Without a BOM set the UTF-16 or UTF-32 encoding with
+ * syck_parser_set_input_type() after syck_parser_str() or syck_parser_file().
+ */
 enum syck_parser_input {
     syck_yaml_utf8,
-    syck_yaml_utf16,
-    syck_yaml_utf32,
-    syck_bytecode_utf8
+    syck_yaml_utf16,    /* UTF-16LE */
+    syck_yaml_utf32,    /* UTF-32LE */
+    syck_bytecode_utf8,
+    syck_yaml_utf16be,
+    syck_yaml_utf32be
 };
 
 enum syck_level_status {

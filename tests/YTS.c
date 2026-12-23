@@ -1283,47 +1283,181 @@ static void YtsSpecificationExamples_2_28(CuTest *tc) {
 
   CuRoundTrip(tc, stream);
 }
-/* TODO
+#define UTF8_BOM "\xef\xbb\xbf"
+/* 2, 3 and 4 bytes in UTF-8. The last is a surrogate pair in UTF-16 */
+#define UTF8_E_ACUTE "\xc3\xa9"
+#define UTF8_EURO "\xe2\x82\xac"
+#define UTF8_G_CLEF "\xf0\x9d\x84\x9e"
+
+/*
+ * Converts valid UTF-8 to UTF-16 (unit 2) or UTF-32 (unit 4) with a leading BOM.
+ * Returns the length of out.
+ */
+static long utf8_to_utf(char *out, const char *utf8, int unit, int be) {
+  const unsigned char *s = (const unsigned char *)utf8;
+  unsigned long units[2] = {0xFEFF, 0};
+  int n = 1;
+  long len = 0;
+
+  while (1) {
+    for (int i = 0; i < n; i++) {
+      for (int j = 0; j < unit; j++)
+        out[len++] = (char)(units[i] >> (8 * (be ? unit - 1 - j : j)));
+    }
+    if (!*s)
+      return len;
+    if (s[0] < 0x80) {
+      units[0] = s[0];
+      s += 1;
+    } else if (s[0] < 0xE0) {
+      units[0] = (s[0] & 0x1FUL) << 6 | (s[1] & 0x3F);
+      s += 2;
+    } else if (s[0] < 0xF0) {
+      units[0] = (s[0] & 0x0FUL) << 12 | (s[1] & 0x3FUL) << 6 | (s[2] & 0x3F);
+      s += 3;
+    } else {
+      units[0] = (s[0] & 0x07UL) << 18 | (s[1] & 0x3FUL) << 12 |
+                 (s[2] & 0x3FUL) << 6 | (s[3] & 0x3F);
+      s += 4;
+    }
+    n = 1;
+    if (unit == 2 && units[0] > 0xFFFF) {
+      units[0] -= 0x10000;
+      units[1] = 0xDC00 + (units[0] & 0x3FF);
+      units[0] = 0xD800 + (units[0] >> 10);
+      n = 2;
+    }
+  }
+}
+
+static int parse_errors;
+static void count_error_handler(SyckParser *p, const char *msg) {
+  UNUSED(p);
+  UNUSED(msg);
+  parse_errors++;
+}
+
+/* Assert a syntax error */
+static void CuParseFails(CuTest *tc, const char *yaml, long len) {
+  SYMID oid;
+  SyckParser *parser = syck_new_parser();
+  syck_parser_str(parser, (char *)yaml, len, NULL);
+  syck_parser_handler(parser, syck_copy_handler);
+  syck_parser_error_handler(parser, count_error_handler);
+  parse_errors = 0;
+  oid = syck_parse(parser);
+  CuAssertIntEquals(tc, 1, parse_errors);
+  CuAssertTrue(tc, oid == 0);
+  if (parser->syms != NULL)
+    st_foreach(parser->syms, syck_free_copies, 0);
+  syck_free_parser(parser);
+}
+
+/*
  * Example 5.1 Byte Order Mark
  * YTS: none
+ * GH #13: the 5 BOM's
  */
-static void YtsSpecificationExamples_5_1_todo(CuTest *tc) {
-#ifdef DEBUG_BOM
-  TestNode stream[] = {
-    {T_STR, 0, "", NULL, 0},
-    end_node};
+static void YtsSpecificationExamples_5_1(CuTest *tc) {
+  TestNode seq[] = {
+      {T_STR, 0, UTF8_E_ACUTE UTF8_EURO UTF8_G_CLEF, NULL, 0},
+      {T_STR, 0, "b", NULL, 0}, end_node};
+  TestNode stream[] = {{T_SEQ, 0, 0, seq, 0}, end_node};
+  TestNode docs[] = {
+      {T_STR, 0, "a", NULL, 0}, {T_STR, 0, "b", NULL, 0}, end_node};
+  TestNode seq2[] = {{T_STR, 0, "b", NULL, 0}, end_node};
+  TestNode seqdocs[] = {
+      {T_SEQ, 0, 0, seq2, 0}, {T_SEQ, 0, 0, seq2, 0}, end_node};
+  const char *yaml = "# Comment only.\n"
+                     "- " UTF8_E_ACUTE UTF8_EURO UTF8_G_CLEF "\n"
+                     "- b\n";
+  /* each document may start with a BOM */
+  const char *yaml_docs = "--- a\n"
+                          UTF8_BOM "--- b\n";
+  char utf[256];
+
   CuStreamCompare(tc, /* UTF-8 YAML document */
-                  "﻿\xef\xbb\xbf# Comment only.\n", stream);
-  CuStreamCompare(tc, /* UTF-16LE YAML document */
-                  "﻿\xff\xfe#\x00", stream);
-  CuStreamCompare(tc, /* UTF-16BE YAML document */
-                  "﻿\xfe\xff\x00#", stream);
-  CuStreamCompare(tc, /* UTF-32BE YAML document */
-                  "﻿\x00\x00\xfe\xff\x00\x00\x00#", stream);
-  CuStreamCompare(tc, /* UTF-32LE YAML document */
-                  "﻿\xff\xfe\x00\x00#\x00\x00\x00", stream);
+                  UTF8_BOM "# Comment only.\n"
+                  "- " UTF8_E_ACUTE UTF8_EURO UTF8_G_CLEF "\n"
+                  "- b\n", stream);
+  CuStreamCompare(tc, UTF8_BOM "--- a\n" UTF8_BOM "--- b\n", docs);
+  CuStreamCompare(tc, "- b\n...\n" UTF8_BOM "# Comment only.\n" "- b\n", seqdocs);
+  /* UTF-16LE, UTF-16BE, UTF-32LE and UTF-32BE YAML documents */
+  for (int unit = 2; unit <= 4; unit += 2) {
+    for (int be = 0; be <= 1; be++) {
+      CuStreamCompareLen(tc, utf, utf8_to_utf(utf, yaml, unit, be), stream);
+      CuStreamCompareLen(tc, utf, utf8_to_utf(utf, yaml_docs, unit, be), docs);
+    }
+  }
   CuRoundTrip(tc, stream);
-#endif
 }
-/* TODO
+
+/*
+ * UTF-16 and UTF-32 documents larger than the parser buffer,
+ * with surrogate pairs at the end of the buffer.
+ */
+static void YtsUtfBuffers(CuTest *tc) {
+  enum { COUNT = 600, ITEMLEN = 32, CLEFS = 700 };
+  static char first[1 + CLEFS * 4 + 1];
+  static char keys[COUNT][ITEMLEN];
+  static char yaml[sizeof(first) + 3 + COUNT * ITEMLEN];
+  static char utf[sizeof(yaml) * 4];
+  static TestNode seq[COUNT + 2];
+  TestNode stream[] = {{T_SEQ, 0, 0, seq, 0}, end_node};
+  TestNode replaced16[] = {
+      {T_STR, 0, "a\xef\xbf\xbd" "b\xef\xbf\xbd\xef\xbf\xbd", NULL, 0}, end_node};
+  TestNode replaced32[] = {
+      {T_STR, 0, "\xef\xbf\xbd" "b\xef\xbf\xbd", NULL, 0}, end_node};
+  /* a lone high and low surrogate, and half a code unit */
+  static const char invalid16[] = "\xff\xfe" "a\0" "\x34\xd8" "b\0" "\x1e\xdd" "c";
+  /* U+110000, and half a code unit */
+  static const char invalid32[] = "\0\0\xfe\xff" "\0\x11\0\0" "\0\0\0b" "\0\0";
+  TestNode item = {T_STR, 0, first, NULL, 0};
+  long len;
+
+  /* the 2nd half of the 681st surrogate pair does not fit into the first buffer */
+  strcpy(first, "a");
+  for (int i = 0; i < CLEFS; i++)
+    strcat(first, UTF8_G_CLEF);
+  len = sprintf(yaml, "- %s\n", first);
+  seq[0] = item;
+  for (int i = 0; i < COUNT; i++) {
+    item.key = keys[i];
+    snprintf(keys[i], ITEMLEN, "%d " UTF8_G_CLEF UTF8_G_CLEF UTF8_EURO UTF8_G_CLEF, i);
+    len += sprintf(yaml + len, "- %s\n", keys[i]);
+    seq[i + 1] = item;
+  }
+  seq[COUNT + 1] = end_node;
+
+  for (int unit = 2; unit <= 4; unit += 2) {
+    for (int be = 0; be <= 1; be++) {
+      CuStreamCompareLen(tc, utf, utf8_to_utf(utf, yaml, unit, be), stream);
+    }
+  }
+
+  /* invalid input is replaced by U+FFFD */
+  CuStreamCompareLen(tc, invalid16, sizeof(invalid16) - 1, replaced16);
+  CuStreamCompareLen(tc, invalid32, sizeof(invalid32) - 1, replaced32);
+}
+
+/*
  * Example 5.2 Invalid Byte Order Mark
  * YTS: none
  */
-static void YtsSpecificationExamples_5_2_todo(CuTest *tc) {
-#ifdef DEBUG_BOM
-  TestNode stream[] = {end_node};
-  CuStreamCompare(tc, /* UTF-8 YAML document */
-                  "﻿- invalid use of BOM\n\xef\xbb\xbf# Comment only.\n- inside doc", stream);
-  CuStreamCompare(tc, /* UTF-16LE YAML document */
-                  "﻿- invalid use of BOM\n\xff\xfe#\x00\n- inside doc", stream);
-  CuStreamCompare(tc, /* UTF-16BE YAML document */
-                  "﻿- invalid use of BOM\n\xfe\xff\x00#\n- inside doc", stream);
-  CuStreamCompare(tc, /* UTF-32BE YAML document */
-                  "﻿- invalid use of BOM\n\x00\x00\xfe\xff\x00\x00\x00#\n- inside doc", stream);
-  CuStreamCompare(tc, /* UTF-32LE YAML document */
-                  "﻿- invalid use of BOM\n\xff\xfe\x00\x00#\x00\x00\x00\n- inside doc", stream);
-  CuRoundTrip(tc, stream);
-#endif
+static void YtsSpecificationExamples_5_2(CuTest *tc) {
+  const char *yaml = "- Invalid use of BOM\n"
+                     UTF8_BOM "\n"
+                     "- Inside a document.\n";
+  const char *yaml_inline = "key: " UTF8_BOM "value\n";
+  char utf[256];
+
+  CuParseFails(tc, yaml, strlen(yaml));
+  CuParseFails(tc, yaml_inline, strlen(yaml_inline));
+  for (int unit = 2; unit <= 4; unit += 2) {
+    for (int be = 0; be <= 1; be++) {
+      CuParseFails(tc, utf, utf8_to_utf(utf, yaml, unit, be));
+    }
+  }
 }
 /* TODO
  * Example 5.3 Block Structure Indicators
@@ -2062,8 +2196,9 @@ static CuSuite *SyckGetSuite(void) {
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_26_old);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_27_old);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_28);
-  SUITE_ADD_TEST(suite, YtsSpecificationExamples_5_1_todo);
-  SUITE_ADD_TEST(suite, YtsSpecificationExamples_5_2_todo);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_5_1);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_5_2);
+  SUITE_ADD_TEST(suite, YtsUtfBuffers);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_6_11);
   SUITE_ADD_TEST(suite, YtsSpecification_FP8R);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_31);

@@ -58,6 +58,17 @@
 #define FORCE_NEXT_TOKEN(tok)    parser->force_token = tok;
 
 /*
+ * No token of the grammar, to fail with a syntax error.
+ */
+#define YAML_INVALID    1
+
+/*
+ * The BOM U+FEFF. The reader strips it at the start of the stream,
+ * and converts all encodings to UTF-8.
+ */
+#define IS_BOM(ptr)     ( strncmp( ptr, "\xEF\xBB\xBF", 3 ) == 0 )
+
+/*
  * Nice little macro to ensure we're YAML_IOPENed to the current level.
  * * Only use this macro in the "Document" section *
  */
@@ -284,16 +295,13 @@ sycklex( YYSTYPE *sycklval, SyckParser *parser )
     assert(parser);
     switch ( parser->input_type )
     {
+        /* the reader converts everything to UTF-8 */
         case syck_yaml_utf8:
-            return sycklex_yaml_utf8( sycklval, parser );
-
         case syck_yaml_utf16:
-            syckerror( parser, "UTF-16 is not currently supported in Syck.\nPlease contribute code to help this happen!" );
-            break;
-
+        case syck_yaml_utf16be:
         case syck_yaml_utf32:
-            syckerror( parser, "UTF-32 is not currently supported in Syck.\nPlease contribute code to help this happen!" );
-            break;
+        case syck_yaml_utf32be:
+            return sycklex_yaml_utf8( sycklval, parser );
 
         case syck_bytecode_utf8:
             return sycklex_bytecode_utf8( sycklval, parser );
@@ -413,7 +421,20 @@ SPCTAB+             {   doc_level = YYCURSOR - YYLINEPTR;
                         goto Header;
                     }
 
-ANY                 {   YYPOS(0);
+ANY                 {   if ( IS_BOM( YYTOKEN ) )
+                        {
+                            /* A BOM may only start a document */
+                            SyckLevel *lvl = CURRENT_LEVEL();
+                            if ( lvl->status != syck_lvl_header &&
+                                 strncmp( YYTOKEN + 3, "---", 3 ) != 0 )
+                            {
+                                return YAML_INVALID;
+                            }
+                            YYPOS(3);
+                            YYLINEPTR = YYCURSOR;
+                            goto Header;
+                        }
+                        YYPOS(0);
                         goto Document;
                     }
 
@@ -567,7 +588,12 @@ NULL                {   ENSURE_YAML_IEND(lvl, -1);
                         return 0;
                     }
 
-ANY                 {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+ANY                 {   if ( IS_BOM( YYTOKEN ) )
+                        {
+                            /* not inside a document */
+                            return YAML_INVALID;
+                        }
+                        ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl->anctag = 0;
                         goto Plain;
                     }

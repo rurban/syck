@@ -151,6 +151,11 @@ syck_parser_reset_cursor( SyckParser *p )
     p->eof = 0;
     p->last_token = 0;
     p->force_token = 0;
+    /* detect the encoding of the new input */
+    if ( p->input_type != syck_bytecode_utf8 )
+    {
+        p->input_type = syck_yaml_utf8;
+    }
 }
 
 /*
@@ -477,50 +482,215 @@ syck_check_limit( SyckParser *p, long len )
     p->limit = p->buffer + len;
 }
 
+/*
+ * Reads from the IO into buf, starting at skip.
+ * Returns the new length of buf.
+ */
+static long
+syck_parser_io_read( SyckParser *p, char *buf, long max_size, long skip )
+{
+    if ( p->io_type == syck_io_str )
+    {
+        return (p->io.str->read)( buf, p->io.str, max_size, skip );
+    }
+    return (p->io.file->read)( buf, p->io.file, max_size, skip );
+}
+
+/*
+ * Detects the encoding by one of the 5 BOM's at the start of the stream,
+ * and strips it. See https://yaml.org/spec/1.2.2/#52-character-encodings
+ * Returns the number of raw bytes, which are read ahead into the buffer.
+ */
+static long
+syck_parser_read_bom( SyckParser *p )
+{
+    /* UTF-32LE starts with the UTF-16LE BOM */
+    static const struct {
+        unsigned char bom[4];
+        int len;
+        enum syck_parser_input input_type;
+    } boms[] = {
+        { { 0x00, 0x00, 0xFE, 0xFF }, 4, syck_yaml_utf32be },
+        { { 0xFF, 0xFE, 0x00, 0x00 }, 4, syck_yaml_utf32 },
+        { { 0xFE, 0xFF, 0x00, 0x00 }, 2, syck_yaml_utf16be },
+        { { 0xFF, 0xFE, 0x00, 0x00 }, 2, syck_yaml_utf16 },
+        { { 0xEF, 0xBB, 0xBF, 0x00 }, 3, syck_yaml_utf8 }
+    };
+    long len = 0, n;
+    size_t i;
+
+    /* a custom reader may return less */
+    while ( len < 4 && ( n = syck_parser_io_read( p, p->buffer, 4, len ) ) > len )
+    {
+        len = n;
+    }
+    for ( i = 0; i < sizeof( boms ) / sizeof( boms[0] ); i++ )
+    {
+        if ( len >= boms[i].len && memcmp( p->buffer, boms[i].bom, boms[i].len ) == 0 )
+        {
+            p->input_type = boms[i].input_type;
+            len -= boms[i].len;
+            S_MEMMOVE( p->buffer, p->buffer + boms[i].len, char, len );
+            p->buffer[len] = '\0';
+            break;
+        }
+    }
+    return len;
+}
+
+/* Invalid UTF-16 or UTF-32 is replaced by U+FFFD */
+#define UTF_REPLACEMENT 0xFFFDUL
+#define UTF_IS_HIGH_SURROGATE(cp) ( (cp) >= 0xD800UL && (cp) <= 0xDBFFUL )
+#define UTF_IS_LOW_SURROGATE(cp)  ( (cp) >= 0xDC00UL && (cp) <= 0xDFFFUL )
+
+static unsigned long
+syck_utf_unit( const unsigned char *s, int unit, int be )
+{
+    if ( unit == 2 )
+    {
+        return be ? ( (unsigned long)s[0] << 8 | s[1] )
+                  : ( (unsigned long)s[1] << 8 | s[0] );
+    }
+    return be ? ( (unsigned long)s[0] << 24 | (unsigned long)s[1] << 16 | (unsigned long)s[2] << 8 | s[3] )
+              : ( (unsigned long)s[3] << 24 | (unsigned long)s[2] << 16 | (unsigned long)s[1] << 8 | s[0] );
+}
+
+/* Writes the codepoint as max. 4 bytes UTF-8 */
+static char *
+syck_utf8_encode( char *out, unsigned long cp )
+{
+    if ( cp < 0x80 )
+    {
+        *out++ = (char)cp;
+    }
+    else if ( cp < 0x800 )
+    {
+        *out++ = (char)( 0xC0 | ( cp >> 6 ) );
+        *out++ = (char)( 0x80 | ( cp & 0x3F ) );
+    }
+    else if ( cp < 0x10000 )
+    {
+        *out++ = (char)( 0xE0 | ( cp >> 12 ) );
+        *out++ = (char)( 0x80 | ( ( cp >> 6 ) & 0x3F ) );
+        *out++ = (char)( 0x80 | ( cp & 0x3F ) );
+    }
+    else
+    {
+        *out++ = (char)( 0xF0 | ( cp >> 18 ) );
+        *out++ = (char)( 0x80 | ( ( cp >> 12 ) & 0x3F ) );
+        *out++ = (char)( 0x80 | ( ( cp >> 6 ) & 0x3F ) );
+        *out++ = (char)( 0x80 | ( cp & 0x3F ) );
+    }
+    return out;
+}
+
+/*
+ * Reads UTF-16 or UTF-32 from the IO, and converts it to UTF-8 into the
+ * parser buffer, starting at skip. The lexer only sees UTF-8.
+ * nraw bytes are already read ahead into the buffer.
+ * Returns the new length of the buffer.
+ */
+static long
+syck_parser_read_utf( SyckParser *p, long max_size, long skip, long nraw )
+{
+    unsigned char raw[SYCK_BUFFERSIZE + 4];
+    const int unit = ( p->input_type == syck_yaml_utf16 || p->input_type == syck_yaml_utf16be ) ? 2 : 4;
+    const int be = ( p->input_type == syck_yaml_utf16be || p->input_type == syck_yaml_utf32be );
+    char *out = p->buffer + skip;
+    long want, len, i;
+
+    if ( max_size < 0 || max_size > SYCK_BUFFERSIZE - 1 )
+    {
+        max_size = SYCK_BUFFERSIZE - 1;
+    }
+    /*
+     * 4 bytes of UTF-32 need max. 4 bytes of UTF-8,
+     * 2 bytes of UTF-16 max. 3, plus 3 for the 2nd half of a surrogate
+     * pair, which is read over the limit.
+     */
+    want = max_size - skip;
+    want = unit == 2 ? ( want - 3 ) / 3 * 2 : want / 4 * 4;
+
+    len = nraw;
+    S_MEMCPY( raw, out, char, len );
+    if ( want > len )
+    {
+        len = syck_parser_io_read( p, (char *)raw, want, len );
+    }
+    /* complete a code unit or surrogate pair, which the reader did split */
+    while ( len )
+    {
+        long n, missing = ( unit - len % unit ) % unit;
+        if ( !missing && unit == 2 && len <= want &&
+             UTF_IS_HIGH_SURROGATE( syck_utf_unit( raw + len - 2, 2, be ) ) )
+        {
+            missing = 2;
+        }
+        if ( !missing )
+            break;
+        n = syck_parser_io_read( p, (char *)raw, len + missing, len );
+        if ( n <= len ) /* EOF */
+            break;
+        len = n;
+    }
+
+    for ( i = 0; i + unit <= len; i += unit )
+    {
+        unsigned long cp = syck_utf_unit( raw + i, unit, be );
+        if ( unit == 2 && UTF_IS_HIGH_SURROGATE( cp ) && i + 4 <= len )
+        {
+            unsigned long lo = syck_utf_unit( raw + i + 2, 2, be );
+            if ( UTF_IS_LOW_SURROGATE( lo ) )
+            {
+                cp = 0x10000UL + ( ( cp - 0xD800UL ) << 10 ) + ( lo - 0xDC00UL );
+                i += 2;
+            }
+        }
+        if ( cp > 0x10FFFFUL || UTF_IS_HIGH_SURROGATE( cp ) || UTF_IS_LOW_SURROGATE( cp ) )
+        {
+            cp = UTF_REPLACEMENT;
+        }
+        out = syck_utf8_encode( out, cp );
+    }
+    if ( i < len ) /* truncated */
+    {
+        out = syck_utf8_encode( out, UTF_REPLACEMENT );
+    }
+    *out = '\0';
+    return out - p->buffer;
+}
+
 long
 syck_parser_read( SyckParser *p )
 {
-    long len = 0;
-    long skip = 0;
-    assert(p);
-    switch ( p->io_type )
-    {
-        case syck_io_str:
-            skip = syck_move_tokens( p );
-            len = (p->io.str->read)( p->buffer, p->io.str, SYCK_BUFFERSIZE - 1, skip );
-            break;
-
-        case syck_io_file:
-            skip = syck_move_tokens( p );
-            len = (p->io.file->read)( p->buffer, p->io.file, SYCK_BUFFERSIZE - 1, skip );
-            break;
-
-        default:
-            break;
-    }
-    syck_check_limit( p, len );
-    return len;
+    return syck_parser_readlen( p, SYCK_BUFFERSIZE - 1 );
 }
 
 long
 syck_parser_readlen( SyckParser *p, long max_size )
 {
-    long len = 0;
-    long skip = 0;
+    long len, skip, nraw = 0;
     assert(p);
-    switch ( p->io_type )
+
+    skip = syck_move_tokens( p );
+    /* at the start of the stream */
+    if ( p->cursor == NULL && p->input_type == syck_yaml_utf8 )
     {
-        case syck_io_str:
-            skip = syck_move_tokens( p );
-            len = (p->io.str->read)( p->buffer, p->io.str, max_size, skip );
+        nraw = syck_parser_read_bom( p );
+    }
+    switch ( p->input_type )
+    {
+        case syck_yaml_utf16:
+        case syck_yaml_utf16be:
+        case syck_yaml_utf32:
+        case syck_yaml_utf32be:
+            len = syck_parser_read_utf( p, max_size, skip, nraw );
             break;
 
-        case syck_io_file:
-            skip = syck_move_tokens( p );
-            len = (p->io.file->read)( p->buffer, p->io.file, max_size, skip );
-            break;
-
+        case syck_yaml_utf8:
+        case syck_bytecode_utf8:
         default:
+            len = syck_parser_io_read( p, p->buffer, max_size, skip + nraw );
             break;
     }
     syck_check_limit( p, len );

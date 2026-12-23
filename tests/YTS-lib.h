@@ -37,6 +37,7 @@ SYMID syck_copy_handler(SyckParser *p, SyckNode *n);
 enum st_retval syck_free_copies(SHIM(const char *key), void *_tn, SHIM(void *arg));
 void CuStreamCompareX(CuTest *tc, const TestNode *s1, TestNode *s2);
 void CuStreamCompare(CuTest *tc, const char *yaml, const TestNode *stream);
+void CuStreamCompareLen(CuTest *tc, const char *yaml, long len, const TestNode *stream);
 SYMID build_symbol_table(SyckEmitter *emitter, TestNode *node);
 void test_output_handler(SyckEmitter *emitter, const char *str, long len);
 void test_emitter_handler(SyckEmitter *emitter, st_data_t data);

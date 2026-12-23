@@ -11,6 +11,8 @@
     1.0, 1.1, 1.2 and 1.3 compliance.
   - Parse tagged or anchored block collections in a sequence entry, which
     are indented less than the tag or anchor. (GH #11)
+  - Support the 5 BOM's. UTF-16 and UTF-32 documents are read as UTF-8.
+    A BOM inside a document is a syntax error. (GH #13)
 
 - version: 0.60
   date: 2005-09-19

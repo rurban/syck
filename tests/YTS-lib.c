@@ -170,12 +170,18 @@ CuStreamCompareX(CuTest *tc, const TestNode *s1, TestNode *s2) {
 
 void
 CuStreamCompare(CuTest *tc, const char *yaml, const TestNode *stream) {
+  CuStreamCompareLen(tc, yaml, strlen(yaml), stream);
+}
+
+/* With the length for UTF-16 or UTF-32 documents */
+void
+CuStreamCompareLen(CuTest *tc, const char *yaml, long len, const TestNode *stream) {
   int doc_ct = 0;
   TestNode *ystream = S_ALLOC_N(TestNode, doc_ct + 1);
 
   /* Set up parser */
   SyckParser *parser = syck_new_parser();
-  syck_parser_str_auto(parser, yaml, NULL);
+  syck_parser_str(parser, (char *)yaml, len, NULL);
   syck_parser_handler(parser, syck_copy_handler);
   syck_parser_error_handler(parser, NULL);
   syck_parser_implicit_typing(parser, 1);

@@ -282,9 +282,9 @@ static int syck_load(lua_State *L)
 	lua_pop(L,1); //pop the thread, we don't need it anymore.
 	lua_xmove(bonus->L, L, 1);
 
-	if ( parser->bonus != NULL )
-		S_FREE( parser->bonus );
-	
+	/* the parser is freed already */
+	S_FREE( bonus );
+
 	return 1;
 }
 
@@ -306,7 +306,8 @@ static int syck_dump(lua_State *L)
 	syck_emitter_handler(emitter, lua_syck_emitter_handler);
 	syck_output_handler(emitter, lua_syck_output_handler);
 
-	lua_pushvalue(L, -2);
+	/* the object to dump. luaL_buffinit may use the stack since Lua 5.4 */
+	lua_pushvalue(L, 1);
 	lua_xmove(L, bonus->L, 1);
 
 	bonus->id = (st_data_t)1;

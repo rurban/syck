@@ -66,3 +66,7 @@ TAGS
 /NEWS
 /INSTALL
 /syck-*
+ext/python/build/
+ext/python/*.so
+ext/python/*.egg-info/
+__pycache__/

@@ -27,29 +27,20 @@
 #include <zend_interfaces.h>
 #include <php_ini.h>
 #include <ext/standard/info.h>
-#include <zend_smart_str.h>
+#include <ext/date/php_date.h>
+#include <math.h>
 
 #include <syck.h>
 #include "php_syck.h"
 
 #define PHP_SYCK_VERSION "0.9.5-dev"
 
-#ifndef TSRMLS_D
-# define TSRMLS_D void
-# define TSRMLS_DC
-# define TSRMLS_C
-# define TSRMLS_CC
-# define TSRMLS_FETCH()
-#endif
-
 /* ---------- Exception class ---------- */
-#define PHP_SYCK_EXCEPTION_PARENT      "UnexpectedValueException"
 #define PHP_SYCK_EXCEPTION_PARENT_LC   "unexpectedvalueexception"
 #define PHP_SYCK_EXCEPTION_NAME        "SyckException"
 
 static zend_class_entry *syck_exception_entry;
 
-/* ---------- Arginfos (5.3+ style, kept) ---------- */
 ZEND_BEGIN_ARG_INFO_EX(arginfo_syck_load, 0, 0, 1)
     ZEND_ARG_INFO(0, string)
 ZEND_END_ARG_INFO()
@@ -58,7 +49,6 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_syck_dump, 0, 0, 1)
     ZEND_ARG_INFO(0, variable)
 ZEND_END_ARG_INFO()
 
-/* ---------- helper: fetch base exception ---------- */
 static zend_class_entry *php_syck_get_exception_base(void)
 {
     zend_string *key = zend_string_init(PHP_SYCK_EXCEPTION_PARENT_LC,
@@ -69,281 +59,686 @@ static zend_class_entry *php_syck_get_exception_base(void)
     return ce ? ce : zend_ce_exception;
 }
 
+/* call a method or function, ignoring the result without ret */
+static int psx_call(zval *obj, const char *name, zval *ret, uint32_t argc, zval *argv)
+{
+    zval fname, tmp;
+    int rc;
+
+    ZVAL_UNDEF(&tmp);
+    ZVAL_STRING(&fname, name);
+    rc = call_user_function(NULL, obj, &fname, ret ? ret : &tmp, argc, argv);
+    zval_ptr_dtor(&fname);
+    if (!ret)
+        zval_ptr_dtor(&tmp);
+    return rc;
+}
+
+/* ---------- parser extra ---------- */
+
+/*
+ * The symbol table of the parser stores a zval pointer per node. A node
+ * may be used by several parents, with aliases, or by none, with parser
+ * errors. So all of them are owned by this list, and freed with it.
+ */
+typedef struct {
+    zval  **nodes;
+    size_t  count;
+    size_t  alloc;
+    zval  **merges;         /* the nodes of merge keys */
+    size_t  merge_count;
+    size_t  merge_alloc;
+    int     failed;
+} php_syck_parser_xtra;
+
+static zval *psx_new_node(SyckParser *p)
+{
+    php_syck_parser_xtra *px = (php_syck_parser_xtra *)p->bonus;
+    zval *zv = emalloc(sizeof(zval));
+
+    ZVAL_NULL(zv);
+    if (px->count == px->alloc) {
+        px->alloc = px->alloc ? px->alloc * 2 : 64;
+        px->nodes = safe_erealloc(px->nodes, px->alloc, sizeof(zval *), 0);
+    }
+    px->nodes[px->count++] = zv;
+    return zv;
+}
+
+static void psx_add_merge(SyckParser *p, zval *zv)
+{
+    php_syck_parser_xtra *px = (php_syck_parser_xtra *)p->bonus;
+
+    if (px->merge_count == px->merge_alloc) {
+        px->merge_alloc = px->merge_alloc ? px->merge_alloc * 2 : 8;
+        px->merges = safe_erealloc(px->merges, px->merge_alloc, sizeof(zval *), 0);
+    }
+    px->merges[px->merge_count++] = zv;
+}
+
+static int psx_is_merge(SyckParser *p, const zval *zv)
+{
+    const php_syck_parser_xtra *px = (const php_syck_parser_xtra *)p->bonus;
+    size_t i;
+
+    for (i = 0; i < px->merge_count; i++) {
+        if (px->merges[i] == zv)
+            return 1;
+    }
+    return 0;
+}
+
+static void psx_free(php_syck_parser_xtra *px)
+{
+    size_t i;
+
+    for (i = 0; i < px->count; i++) {
+        zval_ptr_dtor(px->nodes[i]);
+        efree(px->nodes[i]);
+    }
+    if (px->nodes)
+        efree(px->nodes);
+    if (px->merges)
+        efree(px->merges);
+}
+
+static zval *psx_child(SyckParser *p, SYMID id)
+{
+    zval *zv = NULL;
+
+    if (!id || !syck_lookup_sym(p, id, (char **)&zv))
+        return NULL;
+    return zv;
+}
+
+/* the current line, for the error messages. Not when it left the buffer */
+static int psx_line_len(const SyckParser *p)
+{
+    const char *s = p->lineptr;
+    int len = 0;
+
+    if (!s || !p->buffer || s < p->buffer || s >= p->limit)
+        return 0;
+    while (s + len < p->limit && s[len] != '\0' && s[len] != '\n' && s[len] != '\r' && len < 255)
+        len++;
+    return len;
+}
+
+static void psx_throw(SyckParser *p, const char *fmt, const char *arg)
+{
+    php_syck_parser_xtra *px = (php_syck_parser_xtra *)p->bonus;
+    char *msg;
+
+    px->failed = 1;
+    /* silence second exceptions */
+    if (EG(exception))
+        return;
+    spprintf(&msg, 0, fmt, arg);
+    {
+        const int len = psx_line_len(p);
+        zend_throw_exception_ex(syck_exception_entry, 0, "%s on line %d, col %ld: '%.*s'",
+                                msg, (int)p->linect + 1,
+                                len && p->cursor >= p->lineptr ? (long)(p->cursor - p->lineptr) : 0L,
+                                len, len ? p->lineptr : "");
+    }
+    efree(msg);
+}
+
+/* the class of a !php/array::Class, !php/hash::Class or !php/object::Class */
+static zend_class_entry *psx_lookup_class(SyckParser *p, const char *name,
+                                          zend_class_entry *iface, const char *iface_name)
+{
+    zend_string *cn = zend_string_init(name, strlen(name), 0);
+    zend_class_entry *ce = zend_lookup_class(cn);
+
+    zend_string_release(cn);
+    if (!ce) {
+        psx_throw(p, "Couldn't find %s class", name);
+        return NULL;
+    }
+    if (!instanceof_function(ce, iface)) {
+        char *msg;
+        spprintf(&msg, 0, "Class %s doesn't implement %s", name, iface_name);
+        psx_throw(p, "%s", msg);
+        efree(msg);
+        return NULL;
+    }
+    return ce;
+}
+
+static void psx_wakeup(zval *o)
+{
+    if (zend_hash_str_exists(&Z_OBJCE_P(o)->function_table, "__wakeup", sizeof("__wakeup")-1))
+        psx_call(o, "__wakeup", NULL, 0, NULL);
+}
+
+/* 190:20:30 and 190:20:30.15 */
+static double psx_base60(SyckNode *n)
+{
+    char *ptr, *end;
+    double total = 0, sixty = 1;
+
+    syck_str_blow_away_commas(n);
+    ptr = n->data.str->ptr;
+    end = ptr + n->data.str->len;
+    while (end > ptr) {
+        char *colon = end - 1;
+        while (colon >= ptr && *colon != ':')
+            colon--;
+        if (colon >= ptr)
+            *colon = '\0';
+        total += zend_strtod(colon + 1, NULL) * sixty;
+        sixty *= 60;
+        end = colon;
+    }
+    return total;
+}
+
+static int psx_bool(const char *s, size_t len)
+{
+    static const char *const yes[] = { "y", "yes", "true", "on" };
+    static const char *const no[]  = { "n", "no", "false", "off" };
+    size_t i;
+
+    for (i = 0; i < sizeof(yes) / sizeof(yes[0]); i++) {
+        if (strlen(yes[i]) == len && strncasecmp(s, yes[i], len) == 0)
+            return 1;
+        if (strlen(no[i]) == len && strncasecmp(s, no[i], len) == 0)
+            return 0;
+    }
+    return -1;
+}
+
+static void psx_scalar(SyckParser *p, SyckNode *n, zval *o)
+{
+    const char *tid = n->type_id;
+    char *ptr = n->data.str->ptr ? n->data.str->ptr : "";
+    const size_t len = n->data.str->ptr ? (size_t)n->data.str->len : 0;
+
+    if (tid == NULL || strcmp(tid, "str") == 0) {
+        ZVAL_STRINGL(o, ptr, len);
+    } else if (strcmp(tid, "null") == 0) {
+        ZVAL_NULL(o);
+    } else if (strcmp(tid, "bool#yes") == 0) {
+        ZVAL_TRUE(o);
+    } else if (strcmp(tid, "bool#no") == 0) {
+        ZVAL_FALSE(o);
+    } else if (strcmp(tid, "bool") == 0) {
+        /* explicit !bool */
+        const int b = psx_bool(ptr, len);
+        if (b < 0)
+            psx_throw(p, "!bool specified, but value \"%s\" is incorrect", ptr);
+        else
+            ZVAL_BOOL(o, b);
+    } else if (strcmp(tid, "int#hex") == 0) {
+        syck_str_blow_away_commas(n);
+        ZVAL_LONG(o, ZEND_STRTOL(n->data.str->ptr, NULL, 16));
+    } else if (strcmp(tid, "int#oct") == 0) {
+        const char *s;
+        syck_str_blow_away_commas(n);
+        s = n->data.str->ptr;
+        /* 0o17 with YAML 1.2 */
+        if (s[0] == '0' && (s[1] == 'o' || s[1] == 'O'))
+            s += 2;
+        ZVAL_LONG(o, ZEND_STRTOL(s, NULL, 8));
+    } else if (strcmp(tid, "int#base60") == 0) {
+        ZVAL_LONG(o, (zend_long)psx_base60(n));
+    } else if (strcmp(tid, "int") == 0) {
+        syck_str_blow_away_commas(n);
+        ZVAL_LONG(o, ZEND_STRTOL(n->data.str->ptr, NULL, 10));
+    } else if (strcmp(tid, "float") == 0 || strcmp(tid, "float#fix") == 0 ||
+               strcmp(tid, "float#exp") == 0) {
+        syck_str_blow_away_commas(n);
+        ZVAL_DOUBLE(o, zend_strtod(n->data.str->ptr, NULL));
+    } else if (strcmp(tid, "float#base60") == 0) {
+        ZVAL_DOUBLE(o, psx_base60(n));
+    } else if (strcmp(tid, "float#nan") == 0) {
+        ZVAL_DOUBLE(o, ZEND_NAN);
+    } else if (strcmp(tid, "float#inf") == 0) {
+        ZVAL_DOUBLE(o, ZEND_INFINITY);
+    } else if (strcmp(tid, "float#neginf") == 0) {
+        ZVAL_DOUBLE(o, -ZEND_INFINITY);
+    } else if (strncmp(tid, "timestamp", 9) == 0 || strcasecmp(tid, "php/object::DateTime") == 0) {
+        zval param, ret;
+        ZVAL_UNDEF(&ret);
+        ZVAL_STRINGL(&param, ptr, len);
+        if (psx_call(NULL, "date_create", &ret, 1, &param) == SUCCESS && Z_TYPE(ret) == IS_OBJECT) {
+            ZVAL_COPY_VALUE(o, &ret);
+        } else {
+            /* no valid date */
+            zval_ptr_dtor(&ret);
+            ZVAL_STRINGL(o, ptr, len);
+        }
+        zval_ptr_dtor(&param);
+    } else if (strncmp(tid, "php/object::", 12) == 0) {
+        /* A class packed into a string. Only with Serializable */
+        zend_class_entry *ce = psx_lookup_class(p, tid + 12, zend_ce_serializable, "Serializable");
+        if (ce && object_init_ex(o, ce) == SUCCESS) {
+            zval param;
+            ZVAL_STRINGL(&param, ptr, len);
+            psx_call(o, "unserialize", NULL, 1, &param);
+            zval_ptr_dtor(&param);
+        }
+    } else if (strcmp(tid, "merge") == 0) {
+        ZVAL_STRINGL(o, ptr, len);
+        psx_add_merge(p, o);
+    } else {
+        if (strcmp(tid, "default") != 0 && strcmp(tid, "binary") != 0)
+            php_error(E_NOTICE, "syck extension didn't handle %s type => treating as a string", tid);
+        ZVAL_STRINGL(o, ptr, len);
+    }
+}
+
+/* is the tag of a seq or map something else */
+static int psx_unknown_tag(const char *tid, const char *plain, const char *php)
+{
+    return tid != NULL && strcmp(tid, plain) != 0 && strcmp(tid, php) != 0;
+}
+
+/* is the array a list: 0, 1, 2, ... */
+static int psex_is_list(HashTable *ht)
+{
+    zend_ulong idx = 0, num;
+    zend_string *key;
+
+    ZEND_HASH_FOREACH_KEY(ht, num, key) {
+        if (key || num != idx)
+            return 0;
+        idx++;
+    } ZEND_HASH_FOREACH_END();
+    return 1;
+}
+
+/* a merge key: add the entries of the map, or of the maps in the seq */
+static void psx_merge(zval *o, zval *val)
+{
+    if (Z_TYPE_P(val) != IS_ARRAY)
+        return;
+    if (psex_is_list(Z_ARRVAL_P(val)) && zend_hash_num_elements(Z_ARRVAL_P(val)) > 0) {
+        zval *item;
+        ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(val), item) {
+            if (Z_TYPE_P(item) == IS_ARRAY)
+                zend_hash_merge(Z_ARRVAL_P(o), Z_ARRVAL_P(item), zval_add_ref, 0);
+        } ZEND_HASH_FOREACH_END();
+    } else {
+        zend_hash_merge(Z_ARRVAL_P(o), Z_ARRVAL_P(val), zval_add_ref, 0);
+    }
+}
+
+/* ---------- Syck -> PHP node handler ---------- */
+static SYMID php_syck_handler(SyckParser *p, SyckNode *n)
+{
+    zval *o = psx_new_node(p);
+    long i;
+
+    /* no more calls into PHP after an exception */
+    if (EG(exception))
+        return syck_add_sym(p, (char *)o);
+
+    switch (n->kind) {
+    case syck_str_kind:
+        psx_scalar(p, n, o);
+        break;
+
+    case syck_seq_kind:
+        if (n->type_id != NULL && strncmp(n->type_id, "php/array::", 11) == 0) {
+            /* a class which implements ArrayAccess */
+            zend_class_entry *ce = psx_lookup_class(p, n->type_id + 11, zend_ce_arrayaccess, "ArrayAccess");
+            if (!ce || object_init_ex(o, ce) != SUCCESS)
+                break;
+            for (i = 0; i < n->data.list->idx && !EG(exception); i++) {
+                zval *val = psx_child(p, syck_seq_read(n, i));
+                zval args[2];
+                ZVAL_LONG(&args[0], i);
+                if (val)
+                    ZVAL_COPY_VALUE(&args[1], val);
+                else
+                    ZVAL_NULL(&args[1]);
+                psx_call(o, "offsetSet", NULL, 2, args);
+            }
+            psx_wakeup(o);
+            break;
+        }
+        if (psx_unknown_tag(n->type_id, "seq", "php/array"))
+            php_error(E_NOTICE, "syck extension didn't handle sequence of %s type. treating as php/array", n->type_id);
+        array_init_size(o, (uint32_t)n->data.list->idx);
+        for (i = 0; i < n->data.list->idx; i++) {
+            zval *val = psx_child(p, syck_seq_read(n, i));
+            if (val) {
+                Z_TRY_ADDREF_P(val);
+                add_next_index_zval(o, val);
+            } else {
+                add_next_index_null(o);
+            }
+        }
+        break;
+
+    case syck_map_kind:
+        if (n->type_id != NULL && strncmp(n->type_id, "php/hash::", 10) == 0) {
+            /* a class which implements ArrayAccess */
+            zend_class_entry *ce = psx_lookup_class(p, n->type_id + 10, zend_ce_arrayaccess, "ArrayAccess");
+            if (!ce || object_init_ex(o, ce) != SUCCESS)
+                break;
+            for (i = 0; i < n->data.pairs->idx && !EG(exception); i++) {
+                zval *key = psx_child(p, syck_map_read(n, map_key, i));
+                zval *val = psx_child(p, syck_map_read(n, map_value, i));
+                zval args[2];
+                if (!key || (Z_TYPE_P(key) != IS_STRING && Z_TYPE_P(key) != IS_LONG))
+                    continue;
+                ZVAL_COPY_VALUE(&args[0], key);
+                if (val)
+                    ZVAL_COPY_VALUE(&args[1], val);
+                else
+                    ZVAL_NULL(&args[1]);
+                psx_call(o, "offsetSet", NULL, 2, args);
+            }
+            psx_wakeup(o);
+            break;
+        }
+        if (psx_unknown_tag(n->type_id, "map", "php/hash"))
+            php_error(E_NOTICE, "syck extension didn't handle map of %s type. treating as php/hash", n->type_id);
+        array_init_size(o, (uint32_t)n->data.pairs->idx);
+        for (i = 0; i < n->data.pairs->idx; i++) {
+            zval *key = psx_child(p, syck_map_read(n, map_key, i));
+            zval *val = psx_child(p, syck_map_read(n, map_value, i));
+            zval null;
+            if (!key)
+                continue;
+            if (!val) {
+                ZVAL_NULL(&null);
+                val = &null;
+            }
+            if (psx_is_merge(p, key)) {
+                psx_merge(o, val);
+            } else if (Z_TYPE_P(key) == IS_LONG) {
+                Z_TRY_ADDREF_P(val);
+                zend_hash_index_update(Z_ARRVAL_P(o), Z_LVAL_P(key), val);
+            } else if (Z_TYPE_P(key) == IS_STRING) {
+                Z_TRY_ADDREF_P(val);
+                zend_symtable_update(Z_ARRVAL_P(o), Z_STR_P(key), val);
+            }
+        }
+        break;
+    }
+    return syck_add_sym(p, (char *)o);
+}
+
+static SyckNode *php_syck_badanchor_handler(SyckParser *p, const char *str)
+{
+    psx_throw(p, "bad anchor \"%s\"", str);
+    return syck_new_str("", scalar_plain);
+}
+
+static void php_syck_ehandler(SyckParser *p, const char *str)
+{
+    psx_throw(p, "%s", str);
+}
+
 /* ---------- emitter extra ---------- */
+
+#define TAG_NULL  "tag:yaml.org,2002:null"
+#define TAG_BOOL  "tag:yaml.org,2002:bool"
+#define TAG_INT   "tag:yaml.org,2002:int"
+#define TAG_FLOAT "tag:yaml.org,2002:float"
+#define TAG_STR   "tag:yaml.org,2002:str"
+#define TAG_TIME  "tag:yaml.org,2002:timestamp#iso8601"
+
+#define PSEX_MAX_DEPTH 255
+
+/* The emitter takes the index into the stack as id of the node to emit */
 typedef struct {
     char   *output;
     size_t  output_size;
     size_t  output_alloc;
-    uint8_t level;
-    zval   *stack;          /* max 255 */
+    size_t  level;
+    zval    stack[PSEX_MAX_DEPTH + 1];
 } php_syck_emitter_xtra;
 
-static inline void psex_init(php_syck_emitter_xtra *px)
-{
-    px->output       = NULL;
-    px->output_size  = 0;
-    px->output_alloc = 0;
-    px->level        = 0;
-    px->stack        = ecalloc(255, sizeof(zval));
-}
-
-static inline void psex_free(php_syck_emitter_xtra *px)
-{
-    if (px->output) {
-        efree(px->output);
-        px->output = NULL;
-    }
-    if (px->stack) {
-        efree(px->stack);
-        px->stack = NULL;
-    }
-}
-
-static void psex_add_output(php_syck_emitter_xtra *px,
-                            const char *data, size_t len)
+static void psex_add_output(php_syck_emitter_xtra *px, const char *data, size_t len)
 {
     if (px->output_size + len > px->output_alloc) {
-        px->output_alloc = px->output_alloc ? px->output_alloc + 8192 : 8192;
+        while (px->output_size + len > px->output_alloc)
+            px->output_alloc += 8192;
         px->output = erealloc(px->output, px->output_alloc);
     }
     memcpy(px->output + px->output_size, data, len);
     px->output_size += len;
 }
 
-/* ---------- detect sequential array ---------- */
-static int psex_determine_array_type(HashTable *ht)
+static void psex_emit_null(SyckEmitter *e)
 {
-    if (!ht || zend_hash_num_elements(ht) == 0)
-        return 0;
+    syck_emit_scalar(e, TAG_NULL, scalar_none, 0, 0, 0, "~", 1);
+}
 
-    zend_ulong idx = 0;
+/* emit the value as item, below the current one */
+static void psex_emit_item(SyckEmitter *e, zval *zv)
+{
+    php_syck_emitter_xtra *px = (php_syck_emitter_xtra *)e->bonus;
+
+    ZVAL_DEREF(zv);
+    ZVAL_COPY_VALUE(&px->stack[++px->level], zv);
+    syck_emit_item(e, (st_data_t)(uintptr_t)px->level);
+    px->level--;
+}
+
+static void psex_emit_array(SyckEmitter *e, zval *zv)
+{
+    HashTable *ht = Z_ARRVAL_P(zv);
+    const int list = psex_is_list(ht);
+    /* short and flat arrays are emitted inline */
+    int flat = zend_hash_num_elements(ht) <= 6;
     zend_string *key;
     zend_ulong num;
+    zval *val;
 
-    ZEND_HASH_FOREACH_KEY(ht, num, key) {
-        if (key) return 1;                 /* string key  -> map */
-        if (num != idx) return 1;          /* gap / reorder-> map */
-        idx++;
-    } ZEND_HASH_FOREACH_END();
-    return 0;                              /* sequential  -> list */
-}
-
-/* ---------- Syck -> PHP node handler ---------- */
-static SYMID php_syck_handler(SyckParser *p, SyckNode *n)
-{
-    zval rv = {0};
-    ZVAL_NULL(&rv);
-
-    switch (n->kind) {
-        case syck_str_kind:
-            if (!n->type_id || strcmp(n->type_id, "str") == 0) {
-                ZVAL_STRINGL(&rv, n->data.str->ptr, n->data.str->len);
-            }
-            /* … all the other type_id branches shortened for brevity … */
-            else {
-                /* unknown -> plain string */
-                ZVAL_STRINGL(&rv, n->data.str->ptr, n->data.str->len);
-            }
-            break;
-
-        case syck_seq_kind:
-            array_init(&rv);
-            for (size_t i = 0; i < n->data.list->idx; i++) {
-                zval *elem;
-                syck_lookup_sym(p, syck_seq_read(n, i), (char **)&elem);
-                add_index_zval(&rv, i, elem);
-            }
-            break;
-
-        case syck_map_kind:
-            array_init(&rv);
-            for (size_t i = 0; i < n->data.pairs->idx; i++) {
-                zval *key, *val;
-                syck_lookup_sym(p, syck_map_read(n, map_key,   i), (char **)&key);
-                syck_lookup_sym(p, syck_map_read(n, map_value, i), (char **)&val);
-                if (Z_TYPE_P(key) == IS_LONG)
-                    add_index_zval(&rv, Z_LVAL_P(key), val);
-                else
-                    add_assoc_zval(&rv, Z_STRVAL_P(key), val);
-                /* key zval already copied by add_* -> dtor original */
-                zval_ptr_dtor(key);
-            }
-            break;
+    if (flat) {
+        ZEND_HASH_FOREACH_VAL(ht, val) {
+            ZVAL_DEREF(val);
+            if (Z_TYPE_P(val) == IS_ARRAY || Z_TYPE_P(val) == IS_OBJECT)
+                flat = 0;
+        } ZEND_HASH_FOREACH_END();
     }
-    return syck_add_sym(p, (char *)&rv);
+
+    if (list) {
+        syck_emit_seq(e, NULL, flat ? seq_inline : seq_none);
+        ZEND_HASH_FOREACH_VAL(ht, val) {
+            psex_emit_item(e, val);
+        } ZEND_HASH_FOREACH_END();
+    } else {
+        syck_emit_map(e, NULL, flat ? map_inline : map_none);
+        ZEND_HASH_FOREACH_KEY_VAL(ht, num, key, val) {
+            zval k;
+            if (key)
+                ZVAL_STR(&k, key);
+            else
+                ZVAL_LONG(&k, (zend_long)num);
+            psex_emit_item(e, &k);
+            psex_emit_item(e, val);
+        } ZEND_HASH_FOREACH_END();
+    }
+    syck_emit_end(e);
 }
 
-enum st_retval my_cleaner(SHIM(const char *key), void *value, SHIM(void *smth))
+static void psex_emit_object(SyckEmitter *e, zval *zv)
 {
-	zval *ptr = (zval *)value;
+    zend_class_entry *ce = Z_OBJCE_P(zv);
+    zval ret;
 
-	zval_ptr_dtor(ptr);
-	return ST_DELETE;
-}
-
-void php_syck_ehandler(SyckParser *p, const char *str)
-{
-	char *endl = p->cursor;
-	//TSRMLS_FETCH();
-	while (*endl != '\0' && *endl != '\n')
-		endl++;
-	endl[0] = '\0';
-
-	if (NULL == p->bonus) {
-		/* silence second exceptions */
-		zend_object *exc = zend_throw_exception_ex(syck_exception_entry, 0, "%s on line %ld, col %ld: '%s'", str, p->linect + 1, (long)(p->cursor - p->lineptr), p->lineptr);
-		//Z_SET_REFCOUNT_P(exc, 2);
-		p->bonus = exc;
-	}
-
-	if (p->syms)
-		st_foreach(p->syms, my_cleaner, NULL);
+    ZVAL_UNDEF(&ret);
+    if (instanceof_function(ce, php_date_get_interface_ce())) {
+        /* DateTime is encoded as timestamp */
+        zval fmt;
+        ZVAL_STRING(&fmt, "Y-m-d\\TH:i:sP");
+        if (psx_call(zv, "format", &ret, 1, &fmt) == SUCCESS && Z_TYPE(ret) == IS_STRING)
+            syck_emit_scalar(e, TAG_TIME, scalar_none, 0, 0, 0, Z_STRVAL(ret), Z_STRLEN(ret));
+        else
+            psex_emit_null(e);
+        zval_ptr_dtor(&fmt);
+    } else if (instanceof_function(ce, zend_ce_serializable) &&
+               psx_call(zv, "serialize", &ret, 0, NULL) == SUCCESS && Z_TYPE(ret) == IS_STRING) {
+        /* A class which implements Serializable */
+        char *tag;
+        spprintf(&tag, 0, "tag:php:object::%s", ZSTR_VAL(ce->name));
+        syck_emit_scalar(e, tag, scalar_2quote, 0, 0, 0, Z_STRVAL(ret), Z_STRLEN(ret));
+        efree(tag);
+    } else {
+        psex_emit_null(e);
+    }
+    zval_ptr_dtor(&ret);
 }
 
 /* ---------- PHP -> Syck emitter handler ---------- */
 static void php_syck_emitter_handler(SyckEmitter *e, st_data_t id)
 {
-    php_syck_emitter_xtra *extra = e->bonus;
-	int idx = (int)(intptr_t)id;
-    zval *zv   = &extra->stack[idx];
+    php_syck_emitter_xtra *px = (php_syck_emitter_xtra *)e->bonus;
+    zval *zv = &px->stack[(uintptr_t)id];
+    char buf[64];
 
     switch (Z_TYPE_P(zv)) {
-        case IS_NULL:
-            syck_emit_scalar(e, "null", scalar_none, 0,0,0, "", 0);
-            break;
+    case IS_TRUE:
+        syck_emit_scalar(e, TAG_BOOL, scalar_none, 0, 0, 0, "true", 4);
+        break;
 
-        case IS_TRUE:
-        case IS_FALSE: {
-            char *s = Z_TYPE_P(zv) == IS_TRUE ? "true" : "false";
-            syck_emit_scalar(e, "bool", scalar_none, 0,0,0, s, strlen(s));
-            break;
-        }
-        case IS_LONG: {
-            smart_str str = {0};
-#if PHP_VERSION_ID < 80000
-            smart_str_append_long(&str, Z_LVAL_P(zv));
-			smart_str_0(&str);   /* PHP 7.x */
-#else
-            smart_str_append_scalar(&str, &extra->stack[idx], 0);
-#endif
-            syck_emit_scalar(e, "int", scalar_none, 0,0,0, ZSTR_VAL(str.s), ZSTR_LEN(str.s));
-            smart_str_free(&str);
-            break;
-        }
-        case IS_DOUBLE: {
-            smart_str str = {0};
-#if PHP_VERSION_ID < 80000
-            smart_str_append_double(&str, Z_DVAL_P(zv), 10, 0, '.');
-			smart_str_0(&str);   /* PHP 7.x */
-#else
-            smart_str_append_double(&str, Z_DVAL_P(zv), 10, 0);
-#endif
-            syck_emit_scalar(e, "float", scalar_none, 0,0,0, ZSTR_VAL(str.s), ZSTR_LEN(str.s));
-            smart_str_free(&str);
-            break;
-        }
-        case IS_STRING:
-            syck_emit_scalar(e, "str", scalar_2quote, 0,0,0,
-                             Z_STRVAL_P(zv), Z_STRLEN_P(zv));
-            break;
+    case IS_FALSE:
+        syck_emit_scalar(e, TAG_BOOL, scalar_none, 0, 0, 0, "false", 5);
+        break;
 
-        case IS_ARRAY: {
-            HashTable *ht = Z_ARRVAL_P(zv);
-            if (psex_determine_array_type(ht)) {
-                syck_emit_map(e, "table", map_none);
-                zend_string *key;
-                zend_ulong idx;
-                zval *val;
-                ZEND_HASH_FOREACH_KEY_VAL(ht, idx, key, val) {
-                    zval k;
-                    if (key) {
-                        ZVAL_STR(&k, zend_string_copy(key));
-                    } else {
-                        ZVAL_LONG(&k, idx);
-                    }
-                    extra->stack[++extra->level] = k;
-                    syck_emit_item(e, &extra->level);
-                    extra->stack[extra->level] = *val;
-                    syck_emit_item(e, &extra->level);
-                    zval_ptr_dtor(&k);
-                } ZEND_HASH_FOREACH_END();
-            } else {
-                syck_emit_seq(e, "table", seq_none);
-                zval *val;
-                ZEND_HASH_FOREACH_VAL(ht, val) {
-                    extra->stack[++extra->level] = *val;
-                    syck_emit_item(e, &extra->level);
-                } ZEND_HASH_FOREACH_END();
+    case IS_LONG:
+        snprintf(buf, sizeof(buf), ZEND_LONG_FMT, Z_LVAL_P(zv));
+        syck_emit_scalar(e, TAG_INT, scalar_none, 0, 0, 0, buf, strlen(buf));
+        break;
+
+    case IS_DOUBLE: {
+        const double d = Z_DVAL_P(zv);
+        if (isnan(d)) {
+            strcpy(buf, ".nan");
+        } else if (isinf(d)) {
+            strcpy(buf, d > 0 ? ".inf" : "-.inf");
+        } else {
+            /* the shortest exact representation, always as float */
+            int prec;
+            for (prec = 1; prec <= 17; prec++) {
+                php_gcvt(d, prec, '.', 'e', buf);
+                if (zend_strtod(buf, NULL) == d)
+                    break;
             }
-            syck_emit_end(e);
+            if (!strpbrk(buf, ".e"))
+                strcat(buf, ".0");
+        }
+        syck_emit_scalar(e, TAG_FLOAT, scalar_none, 0, 0, 0, buf, strlen(buf));
+        break;
+    }
+
+    case IS_STRING:
+        syck_emit_scalar(e, TAG_STR, scalar_2quote, 0, 0, 0, Z_STRVAL_P(zv), Z_STRLEN_P(zv));
+        break;
+
+    case IS_ARRAY:
+        /* no recursive arrays, and not too deep */
+        if (px->level >= PSEX_MAX_DEPTH || (Z_REFCOUNTED_P(zv) && Z_IS_RECURSIVE_P(zv))) {
+            psex_emit_null(e);
             break;
         }
-        case IS_OBJECT:
-        case IS_RESOURCE:
-        default:
-            /* skip or emit warning */
-            break;
+        if (Z_REFCOUNTED_P(zv))
+            Z_PROTECT_RECURSION_P(zv);
+        psex_emit_array(e, zv);
+        if (Z_REFCOUNTED_P(zv))
+            Z_UNPROTECT_RECURSION_P(zv);
+        break;
+
+    case IS_OBJECT:
+        psex_emit_object(e, zv);
+        break;
+
+    case IS_NULL:
+    default:
+        /* also resources */
+        psex_emit_null(e);
+        break;
     }
 }
 
 static void php_syck_output_handler(SyckEmitter *e, const char *str, long len)
 {
-    php_syck_emitter_xtra *extra = e->bonus;
-    psex_add_output(extra, str, len);
+    psex_add_output((php_syck_emitter_xtra *)e->bonus, str, (size_t)len);
 }
 
-/* ---------- PHP functions ---------- */
+/* {{{ proto mixed syck_load(string yaml)
+   Return the PHP value of a YAML string */
 PHP_FUNCTION(syck_load)
 {
     char *str;
     size_t str_len;
+    php_syck_parser_xtra extra = {0};
+    SyckParser *p;
+    SYMID root;
+    zval *zv;
+
     if (zend_parse_parameters(ZEND_NUM_ARGS(), "s", &str, &str_len) == FAILURE)
         return;
 
-    SyckParser *p = syck_new_parser();
+    p = syck_new_parser();
+    p->bonus = &extra;
     /* the YAML 1.0 types, as timestamps, merge keys, yes and no */
     syck_parser_set_default_version(p, 1, 0);
-    syck_parser_handler      (p, php_syck_handler);
+    syck_parser_handler(p, php_syck_handler);
+    syck_parser_bad_anchor_handler(p, php_syck_badanchor_handler);
     syck_parser_error_handler(p, php_syck_ehandler);
     syck_parser_implicit_typing(p, 1);
+    syck_parser_taguri_expansion(p, 0);
 
-    syck_parser_str(p, str, str_len, NULL);
-    SYMID root = syck_parse(p);
+    syck_parser_str(p, str, (long)str_len, NULL);
+    root = syck_parse(p);
 
-    zval *zv = NULL;
-    if (root && syck_lookup_sym(p, root, (char **)&zv) && zv) {
+    zv = extra.failed || EG(exception) ? NULL : psx_child(p, root);
+    if (zv)
         ZVAL_COPY(return_value, zv);
-        zval_ptr_dtor(zv);
-    } else {
+    else
         ZVAL_NULL(return_value);
-    }
-    syck_free_parser(p);
-}
 
+    p->bonus = NULL;
+    syck_free_parser(p);
+    psx_free(&extra);
+}
+/* }}} */
+
+/* {{{ proto string syck_dump(mixed variable)
+   Convert the PHP value into a YAML string */
 PHP_FUNCTION(syck_dump)
 {
     zval *arg;
+    php_syck_emitter_xtra *extra;
+    SyckEmitter *e;
+
     if (zend_parse_parameters(ZEND_NUM_ARGS(), "z", &arg) == FAILURE)
         return;
 
-    php_syck_emitter_xtra extra;
-    psex_init(&extra);
-    /* push root */
-    ZVAL_COPY(&extra.stack[++extra.level], arg);
+    extra = ecalloc(1, sizeof(php_syck_emitter_xtra));
+    ZVAL_DEREF(arg);
+    ZVAL_COPY_VALUE(&extra->stack[++extra->level], arg);
 
-    SyckEmitter *e = syck_new_emitter();
+    e = syck_new_emitter();
     syck_emitter_set_default_version(e, 1, 0);
-    e->bonus = &extra;
+    e->bonus = extra;
     syck_emitter_handler(e, php_syck_emitter_handler);
-    syck_output_handler (e, php_syck_output_handler);
+    syck_output_handler(e, php_syck_output_handler);
 
-    syck_emit(e, &extra.level);
+    syck_emit(e, (st_data_t)(uintptr_t)extra->level);
     syck_emitter_flush(e, 0);
 
-    ZVAL_STRINGL(return_value, extra.output, extra.output_size);
-    psex_free(&extra);
+    /* the bonus is not ours to free with the emitter */
+    e->bonus = NULL;
     syck_free_emitter(e);
+
+    if (extra->output)
+        ZVAL_STRINGL(return_value, extra->output, extra->output_size);
+    else
+        ZVAL_EMPTY_STRING(return_value);
+    if (extra->output)
+        efree(extra->output);
+    efree(extra);
 }
+/* }}} */
 
 /* ---------- module table ---------- */
 static const zend_function_entry syck_functions[] = {
@@ -354,7 +749,6 @@ static const zend_function_entry syck_functions[] = {
 
 static const zend_module_dep syck_deps[] = {
     ZEND_MOD_REQUIRED("spl")
-    ZEND_MOD_REQUIRED("hash")
     ZEND_MOD_REQUIRED("date")
     ZEND_MOD_END
 };

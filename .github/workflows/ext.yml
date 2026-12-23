@@ -82,7 +82,7 @@ jobs:
     - name: test
       run: |
         cd ext/php && \
-        make test || true
+        NO_INTERACTION=1 REPORT_EXIT_STATUS=1 make test
   perl:
     runs-on: ubuntu-latest
     timeout-minutes: 5

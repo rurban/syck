@@ -1538,7 +1538,7 @@ syck_scalar_alloc(VALUE class)
 #ifdef RTYPEDDATA_P
     obj = TypedData_Wrap_Struct( class, &syck_node_type, node );
 #else
-    obj = Data_Wrap_Struct( class, syck_node_mark, syck_free_node, node );
+    obj = Data_Wrap_Struct( class, syck_node_mark, rb_syck_free_node, node );
 #endif
     node->id = obj;
     return obj;
@@ -1633,7 +1633,7 @@ syck_seq_alloc(VALUE class)
 #ifdef RTYPEDDATA_P
     obj = TypedData_Wrap_Struct( class, &syck_node_type, node );
 #else
-    obj = Data_Wrap_Struct( class, syck_node_mark, syck_free_node, node );
+    obj = Data_Wrap_Struct( class, syck_node_mark, rb_syck_free_node, node );
 #endif
     node->id = obj;
     return obj;
@@ -1747,7 +1747,7 @@ syck_map_alloc(VALUE class)
 #ifdef RTYPEDDATA_P
     obj = TypedData_Wrap_Struct( class, &syck_node_type, node );
 #else
-    obj = Data_Wrap_Struct( class, syck_node_mark, syck_free_node, node );
+    obj = Data_Wrap_Struct( class, syck_node_mark, rb_syck_free_node, node );
 #endif
     node->id = obj;
     return obj;
@@ -1945,7 +1945,7 @@ syck_node_transform(VALUE self)
     t = TypedData_Wrap_Struct( cNode, &syck_node_type, 0 );
 #else
     Data_Get_Struct( self, SyckNode, orig_n );
-    t = Data_Wrap_Struct( cNode, syck_node_mark, syck_free_node, 0 );
+    t = Data_Wrap_Struct( cNode, syck_node_mark, rb_syck_free_node, 0 );
 #endif
 
     switch (orig_n->kind)
@@ -2079,7 +2079,8 @@ syck_out_mark(VALUE emitter, VALUE node)
 
 static void rb_syck_free_node(void *node)
 {
-    syck_free_node((SyckNode *)node);
+    SyckNode *n = (SyckNode *)node;
+    syck_free_node( &n );
 }
 
 /*

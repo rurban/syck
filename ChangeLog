@@ -27,6 +27,8 @@
   - Export the st_ symbol table functions from the shared library again.
     The php extension could not be loaded without st_foreach. (GH #6)
   - The ruby, perl, php, lua, cocoa and io extensions keep the YAML 1.0 types.
+  - ruby: fix the build with gcc 14, and the crash when a node is freed.
+  - perl: Makefile.PL appended the libsyck sources again with every run.
 
 - version: 0.60
   date: 2005-09-19

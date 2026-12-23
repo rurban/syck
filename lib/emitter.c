@@ -646,6 +646,14 @@ syck_scan_scalar( int req_width, const char *cursor, long len )
     ) {
         flags |= SCAN_WHITEEDGE;
     }
+    /* A first line with more indentation than the others, after empty lines,
+       cannot be a block scalar without an indentation indicator. Nor can
+       only newlines. [ruby-core:23006] */
+    for ( i = 0; i < len && ( cursor[i] == '\n' || cursor[i] == '\r' ); i++ )
+        ;
+    if ( i > 0 && ( i == len || cursor[i] == ' ' || cursor[i] == '\t' ) ) {
+        flags |= SCAN_WHITEEDGE;
+    }
 
     /* opening doc sep */
     if ( len >= 3 && strncmp( cursor, "---", 3 ) == 0 )

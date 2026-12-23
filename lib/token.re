@@ -628,7 +628,16 @@ CDELIMS             {   POP_LEVEL();
                         return YAML_ALIAS;
                     }
 
-"!!"                {   goto TransferMethod; }
+"!!"                {   /* With YAML 1.0 "!!" is the private type, later the
+                           yaml.org type. Keep the 2nd "!" in the name then. */
+                        const int major = parser->version_major || parser->version_minor
+                            ? parser->version_major : parser->default_major;
+                        const int minor = parser->version_major || parser->version_minor
+                            ? parser->version_minor : parser->default_minor;
+                        if ( major == 1 && minor == 0 )
+                            YYCURSOR--;
+                        goto TransferMethod;
+                    }
 "!"                 {   goto TransferMethod; }
 
 "'"                 {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);

@@ -16,7 +16,9 @@
 #include "lua.h"
 #include "lualib.h"
 
+#ifndef lua_strlen
 #define lua_strlen(a,b) lua_rawlen(a,b)
+#endif
 
 struct emitter_xtra {
 	lua_State *L;
@@ -151,6 +153,24 @@ lua_syck_parser_handler(SyckParser *p, SyckNode *n)
 	return oid;
 }
 
+#define TAG_STR   "tag:yaml.org,2002:str"
+#define TAG_INT   "tag:yaml.org,2002:int"
+#define TAG_FLOAT "tag:yaml.org,2002:float"
+#define TAG_BOOL  "tag:yaml.org,2002:bool"
+
+/* order of map keys: by type, numbers and strings by value */
+static int lua_syck_key_lt(lua_State *L)
+{
+	int t1 = lua_type(L, 1), t2 = lua_type(L, 2);
+	if (t1 != t2)
+		lua_pushboolean(L, t1 < t2);
+	else if (t1 == LUA_TNUMBER || t1 == LUA_TSTRING)
+		lua_pushboolean(L, lua_compare(L, 1, 2, LUA_OPLT));
+	else
+		lua_pushboolean(L, 0);
+	return 1;
+}
+
 void lua_syck_emitter_handler(SyckEmitter *e, st_data_t data)
 {
 	struct emitter_xtra *bonus = (struct emitter_xtra *)e->bonus;
@@ -164,17 +184,20 @@ void lua_syck_emitter_handler(SyckEmitter *e, st_data_t data)
 				strcpy(buf, "true");
 			else
 				strcpy(buf, "false");
-			syck_emit_scalar(e, "boolean", scalar_none, 0, 0, 0, (char *)buf, strlen(buf));
+			syck_emit_scalar(e, TAG_BOOL, scalar_none, 0, 0, 0, (char *)buf, strlen(buf));
 			break;
 		case LUA_TSTRING:
-			syck_emit_scalar(e, "string", scalar_none, 0, 0, 0, (char *)lua_tostring(bonus->L, -1), lua_strlen(bonus->L, -1));
+			syck_emit_scalar(e, TAG_STR, scalar_none, 0, 0, 0, (char *)lua_tostring(bonus->L, -1), lua_strlen(bonus->L, -1));
 			break;
 		case LUA_TNUMBER:
 			; lua_Number lnum; //is it an int or a float?
 			lnum = lua_tonumber(bonus->L, -1);
 			int asInt = lnum;
-			if(asInt == lnum)
+			if(asInt == lnum) {
 				snprintf(buf, sizeof(buf), "%i", asInt);
+				syck_emit_scalar(e, TAG_INT, scalar_none, 0, 0, 0, buf, strlen(buf));
+				break;
+			}
 			else
 			{
 				snprintf(buf, sizeof(buf), "%f", lnum);
@@ -183,34 +206,65 @@ void lua_syck_emitter_handler(SyckEmitter *e, st_data_t data)
 				for (k = strlen(buf) - 1; buf[k] == '0' && buf[k - 1] != '.'; k--)
 					buf[k] = '\0';
 			}
-			syck_emit_scalar(e, "number", scalar_none, 0, 0, 0, buf, strlen(buf));
+			syck_emit_scalar(e, TAG_FLOAT, scalar_none, 0, 0, 0, buf, strlen(buf));
 			break;
 		case LUA_TTABLE:
-			if (lua_rawlen(bonus->L, -1) > 0) { /* treat it as an array */
+		{
+			lua_State *L = bonus->L;
+			const int tbl = lua_gettop(L);
+			const int len = (int)lua_rawlen(L, tbl);
+			int i;
+			luaL_checkstack(L, 8, "too deeply nested table");
+			if (len > 0) { /* treat it as an array, in its order */
 				syck_emit_seq(e, "table", seq_none);
-				lua_pushnil(bonus->L);  /* first key */
-				while (lua_next(bonus->L, -2) != 0) {
-					/* `key' is at index -2 and `value' at index -1 */
+				for (i = 1; i <= len; i++) {
 					long idx = (long)bonus->id;
+					lua_rawgeti(L, tbl, i);
 					syck_emit_item(e, bonus->id);
 					bonus->id = (st_data_t)(idx + 1);
-					lua_pop(bonus->L, 1);  /* removes `value'; keeps `key' for next iteration */
+					lua_pop(L, 1);
+				}
+				syck_emit_end(e);
+			} else {	/* treat it as a map, with sorted keys */
+				const int keys = tbl + 1;
+				int n = 0;
+				lua_newtable(L);
+				lua_pushnil(L);
+				while (lua_next(L, tbl) != 0) {
+					lua_pop(L, 1);
+					lua_pushvalue(L, -1);
+					lua_rawseti(L, keys, ++n);
+				}
+				lua_getglobal(L, "table");
+				if (lua_istable(L, -1)) {
+					lua_getfield(L, -1, "sort");
+					if (lua_isfunction(L, -1)) {
+						lua_pushvalue(L, keys);
+						lua_pushcfunction(L, lua_syck_key_lt);
+						lua_call(L, 2, 0);
+					} else {
+						lua_pop(L, 1);
+					}
+				}
+				lua_pop(L, 1);
 
-				}
-				syck_emit_end(e);
-			} else {	/* treat it as a map */
 				syck_emit_map(e, "table", map_none);
-				lua_pushnil(bonus->L);
-				while (lua_next(bonus->L, -2) != 0) {
-					lua_pushvalue(bonus->L, -2);
-					syck_emit_item(e, bonus->id++);
-					lua_pop(bonus->L, 1);
-					syck_emit_item(e, bonus->id++);
-					lua_pop(bonus->L, 1);
+				for (i = 1; i <= n; i++) {
+					long idx = (long)bonus->id;
+					lua_rawgeti(L, keys, i);
+					syck_emit_item(e, bonus->id);
+					bonus->id = (st_data_t)(idx + 1);
+					lua_rawget(L, tbl); /* the key to its value */
+					idx = (long)bonus->id;
+					syck_emit_item(e, bonus->id);
+					bonus->id = (st_data_t)(idx + 1);
+					lua_pop(L, 1);
 				}
 				syck_emit_end(e);
+				lua_pop(L, 1); /* keys */
 			}
 			break;
+		}
 	}
 
 	bonus->id++;
@@ -257,7 +311,8 @@ static int syck_load(lua_State *L)
 	struct parser_xtra *bonus;
 	SyckParser *parser;
 	SYMID v;
-	int obj;
+	long obj = 0;
+	int found;
 
 	if (!luaL_checkstring(L, 1))
 		luaL_typeerror(L, 1, "string");
@@ -275,12 +330,17 @@ static int syck_load(lua_State *L)
 	syck_parser_handler(parser, lua_syck_parser_handler);
 	syck_parser_error_handler(parser, lua_syck_error_handler);
 	v = syck_parse(parser);
-	syck_lookup_sym(parser, v, (char **)&obj);
+	/* the stack index of the root node in the thread, none if empty */
+	found = syck_lookup_sym(parser, v, (char **)&obj);
 
 	syck_free_parser(parser);
 
-	lua_pop(L,1); //pop the thread, we don't need it anymore.
+	if (found && obj > 0)
+		lua_pushvalue(bonus->L, (int)obj);
+	else
+		lua_pushnil(bonus->L);
 	lua_xmove(bonus->L, L, 1);
+	lua_remove(L, -2); //remove the thread, we don't need it anymore.
 
 	/* the parser is freed already */
 	S_FREE( bonus );

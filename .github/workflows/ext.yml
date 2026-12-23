@@ -156,7 +156,7 @@ jobs:
     - name: build
       run: cd ext/lua && make && sudo make install
     - name: test
-      run: cd ext/lua && make test || true
+      run: cd ext/lua && make test
   cocoa:
     runs-on: macos-latest
     timeout-minutes: 5

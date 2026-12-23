@@ -52,7 +52,8 @@ sub copy_with_coda {
     chmod 0444, $to_file;
 }
 
-my $DEFINE;
+# for the YAML.pm compatible emitter
+my $DEFINE = "-DPERL";
 my @SYCK_FILES = qw(bytecode.c bytecode.h emitter.c gram.c gram.h handler.c implicit.c
                     node.c syck.c syck_st.c token.c
                     sycklex.h syck.h syck_st.h);
@@ -64,7 +65,7 @@ if (-f "../../lib/syck.c") {
         copy_with_coda( "../../lib/$c", $to );
     }
     copy_with_coda( "../../config.h", "config.h" );
-    $DEFINE = "-DHAVE_CONFIG_H"
+    $DEFINE .= " -DHAVE_CONFIG_H";
 }
 
 # One liner stolen from inc/Module/Install/Compiler.pm

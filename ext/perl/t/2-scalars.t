@@ -14,12 +14,10 @@ is( Load("--- 42\n"), 42,         "Load a simple number" );
 is( Dump( \42 ), "--- !!perl/ref \n=: 42\n", "A pointer to 42 dumps" );
 is( ${ Load("--- !!perl/ref \n=: 42\n") }, 42, "A pointer to 42 loads" );
 
-if (0) {
 my $x;
 $x = \$x;
 is( Dump($x),                        "--- &1 !!perl/ref \n=: *1\n", "A Circular Reference Loads." );
 is( Dump( scalar Load( Dump($x) ) ), "--- &1 !!perl/ref \n=: *1\n", "A Circular Reference Round Trips." );
-}
 
 $YAML::Syck::DumpCode = 0;
 is( Dump( sub { 42 } ), "--- !!perl/code: '{ \"DUMMY\" }'\n" );
@@ -110,7 +108,6 @@ bar: &1
 foo: *1
 .
 
-if (0) {
 my $r;
 $r = \$r;
 is( Dump($r), << '.');
@@ -121,7 +118,6 @@ is( Dump( scalar Load( Dump($r) ) ), << '.');
 --- &1 !!perl/ref 
 =: *1
 .
-}
 
 # RT #17223
 my $y = YAML::Syck::Load("SID:\n type: fixed\n default: ~\n");
@@ -147,9 +143,9 @@ is( Load("--- -4294967296\n"), -4294967296 );
 # RT #18752
 my $recurse1 = << '.';
 --- &1 
-Foo: 
+Foo:
   parent: *1
-Troz: 
+Troz:
   parent: *1
 .
 
@@ -182,7 +178,7 @@ Foo:\s*\n
 Troz:\s*\n
 \s\sparent:\s*\*\1\n
 Zort:\s&(?!\1)(\d+)\s*\n
-\s\sPoit:\s\n
+\s\sPoit:\s*\n
 \s\s\s\sparent:\s+\*\2\n
 \s\sparent:\s+\*\1
 }xms;

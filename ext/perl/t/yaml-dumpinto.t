@@ -24,7 +24,7 @@ plan tests => 8;
 {
     my $buf;
     DumpInto( \$buf, { foo => [qw<bar baz>] } );
-    is( $buf, "--- \nfoo: \n  - bar\n  - baz\n" );    # 4
+    is( $buf, "--- \nfoo:\n  - bar\n  - baz\n" );    # 4, no trailing space after the key
 }
 
 {

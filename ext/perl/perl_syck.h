@@ -1260,7 +1260,6 @@ DumpYAMLImpl
     json_quote_char      = (SvTRUE(singlequote) ? '\'' : '"' );
     json_quote_style     = (SvTRUE(singlequote) ? scalar_2quote_1 : scalar_2quote );
     emitter->indent      = PERL_SYCK_INDENT_LEVEL;
-    emitter->permit_duplicate_refs = PERL_SYCK_EMITTER_PERMIT_DUPLICATE_REFS;
     emitter->max_depth   = SvIOK(max_depth) ? SvIV(max_depth) : json_max_depth;
 #else
     SV *singlequote      = GvSV(gv_fetchpv(form("%s::SingleQuote", PACKAGE_NAME), TRUE, SVt_PV));
@@ -1283,6 +1282,8 @@ DumpYAMLImpl
 #endif
 
     syck_emitter_set_default_version(emitter, 1, 0);
+    /* YAML stops marking at seen nodes, JSON at its max depth */
+    emitter->permit_duplicate_refs = PERL_SYCK_EMITTER_PERMIT_DUPLICATE_REFS;
     emitter->headless = SvTRUE(headless);
     emitter->sort_keys = SvTRUE(sortkeys);
     emitter->anchor_format = "%d";

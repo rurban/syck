@@ -107,7 +107,7 @@ jobs:
     - name: test
       run: |
         cd ext/perl && \
-        make test || true
+        make test
     - name: dist
       run: |
         cd ext/perl && make dist

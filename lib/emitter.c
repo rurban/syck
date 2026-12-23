@@ -665,6 +665,9 @@ syck_scan_scalar( int req_width, const char *cursor, long len )
         const unsigned char ch1 = cursor[i+1];
 
         if ( ! ( ch0 == 0x09 || ch0 == 0x0A || ch0 == 0x0D ||
+#ifdef PERL
+                 ch0 >= 0x80 || /* utf8 */
+#endif
                  ( ch0 >= 0x20 && ch0 <= 0x7E )) )
         {
             flags |= SCAN_NONPRINT;
@@ -722,6 +725,9 @@ void syck_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style force_
     SyckLevel *lvl = syck_emitter_current_level( e );
     int scan = 0;
     char *implicit;
+#ifdef PERL
+    const char *match;
+#endif
 
     if ( str == NULL ) str = "";
 
@@ -743,8 +749,21 @@ void syck_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style force_
         implicit = (char *)syck_match_implicit_version( str, len, e->default_major, e->default_minor );
     }
 
+#ifdef PERL
+    match = implicit;
+#endif
     /* quote strings which default to implicits */
     implicit = syck_taguri( YAML_DOMAIN, implicit, strlen( implicit ) );
+#ifdef PERL
+    /* YAML.pm compat: the short perl tags, single quotes for bools and
+       nulls, and no complex keys */
+    if ( ( strncmp( match, "bool", 4 ) == 0 || strncmp( match, "null", 4 ) == 0 ) &&
+         force_style != scalar_plain && len > 0 ) {
+        force_style = (force_style == scalar_2quote) ? scalar_2quote : scalar_1quote;
+    } else {
+        syck_emit_tag( e, tag, match );
+    }
+#else
     if ( syck_tagcmp( tag, implicit ) != 0 && syck_tagcmp( tag, "tag:yaml.org,2002:str" ) == 0 ) {
         force_style = scalar_2quote;
     } else {
@@ -758,6 +777,7 @@ void syck_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style force_
         }
         syck_emit_tag( e, tag, implicit );
     }
+#endif
     S_FREE( implicit );
 
     /* if still arbitrary, sniff a good block style. */
@@ -776,7 +796,11 @@ void syck_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style force_
     /* Determine block style */
     if ( scan & SCAN_NONPRINT ) {
         force_style = scalar_2quote;
+#ifdef PERL
+    } else if ( force_style != scalar_1quote && force_style != scalar_2quote_1 && ( scan & SCAN_WHITEEDGE ) ) {
+#else
     } else if ( scan & SCAN_WHITEEDGE ) {
+#endif
         force_style = scalar_2quote;
     } else if ( force_style != scalar_fold && ( scan & SCAN_INDENTED ) ) {
         force_style = scalar_literal;
@@ -811,7 +835,7 @@ void syck_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style force_
 
     /* If the parent is an inline, double quote anything complex */
     if ( parent->status == syck_lvl_imap || parent->status == syck_lvl_iseq ) {
-        if ( force_style != scalar_plain && force_style != scalar_1quote ) {
+        if ( force_style != scalar_plain && force_style != scalar_1quote && force_style != scalar_2quote_1 ) {
             force_style = scalar_2quote;
         }
     }
@@ -822,6 +846,16 @@ void syck_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style force_
     } else if ( scan & SCAN_MANYNL_E ) {
         keep_nl = NL_KEEP;
     }
+
+#ifdef PERL
+    /* A key/value like C<foo: :bar> will be interpreted as ":bar" by Perl, but
+     * Ruby will treat it as the symbol :bar. For compatability with Ruby emit
+     * these with quotes.
+     */
+    if ( force_style == scalar_plain && strncmp( match, "str", 4 ) == 0 && str[0] == ':' ) {
+        force_style = scalar_literal;
+    }
+#endif
 
     /* Write the text node */
     switch ( force_style )
@@ -872,7 +906,14 @@ syck_emitter_escape( SyckEmitter *e, const unsigned char *src, long len )
     int i;
     for( i = 0; i < len; i++ )
     {
+#ifdef PERL
+        /* scalar_fold is overloaded to mean utf8, which is not escaped */
+        if( (e->style == scalar_fold)
+                ? ((src[i] < 0x20) && (0 < src[i]))
+                : ((src[i] < 0x20) || (0x7E < src[i])) )
+#else
         if( (src[i] < 0x20) || (0x7E < src[i]) )
+#endif
         {
             syck_emitter_write( e, "\\", 1 );
             if( '\0' == src[i] )
@@ -903,6 +944,31 @@ void syck_emit_1quoted( SyckEmitter *e, int width, const char *str, long len )
     const char *start = str;
     const char *end = str;
     syck_emitter_write( e, "'", 1 );
+#ifdef PERL
+    /* YAML.pm compat: no folding */
+    UNUSED(width);
+    UNUSED(do_indent);
+    UNUSED(end);
+    while ( mark < str + len ) {
+        switch ( *mark ) {
+            case '\'':  syck_emitter_write( e, "''", 2 ); break;
+
+            case '\n':
+                if ( *start != '\n' || start == str ) {
+                    syck_emitter_write( e, "\n\n", 2 );
+                } else {
+                    syck_emitter_write( e, "\n", 1 );
+                }
+                start = mark + 1;
+            break;
+
+            default:
+                syck_emitter_write( e, mark, 1 );
+            break;
+        }
+        mark++;
+    }
+#else
     while ( mark < str + len ) {
         if ( do_indent != 0 ) {
             syck_emit_indent( e );
@@ -937,6 +1003,7 @@ void syck_emit_1quoted( SyckEmitter *e, int width, const char *str, long len )
         }
         mark++;
     }
+#endif
     syck_emitter_write( e, "'", 1 );
 }
 
@@ -972,6 +1039,10 @@ void syck_emit_2quoted( SyckEmitter *e, int width, const char *str, long len )
             case '\v': syck_emitter_write( e, "\\v",  2 ); break;
             case 0x1b: syck_emitter_write( e, "\\e",  2 ); break;
 
+#ifdef PERL
+            /* YAML.pm compat: no line continuation */
+            case '\n': syck_emitter_write( e, "\\n",  2 ); break;
+#else
             case '\n':
                 end = mark + 1;
                 syck_emitter_write( e, "\\n", 2 );
@@ -981,6 +1052,7 @@ void syck_emit_2quoted( SyckEmitter *e, int width, const char *str, long len )
                     do_indent = 0;
                 }
             break;
+#endif
 
             case ' ':
                 if ( width > 0 && *start != ' ' && mark - end > width ) {
@@ -1438,10 +1510,12 @@ syck_emitter_mark_node( SyckEmitter *e, st_data_t n )
              * Insert into anchors table
              */
             st_insert( e->anchors, (st_data_t)oid, (st_data_t)anchor_name );
-            if (!e->permit_duplicate_refs )
-            {
-                return 0;
-            }
+        }
+        /* Seen before: 0 stops the caller from marking the node again, which
+           would never end with self-recursive structures */
+        if ( !e->permit_duplicate_refs )
+        {
+            return 0;
         }
     }
     return oid;

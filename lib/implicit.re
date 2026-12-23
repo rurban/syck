@@ -136,6 +136,20 @@ DEFAULTKEY = "=" ;
 NULLTYPE NULL       {   return "null"; }
 BOOLYES NULL        {   return "bool#yes"; }
 BOOLNO NULL         {   return "bool#no"; }
+[yY] NULL           {   /* as with YAML.pm */
+#ifdef PERL
+                        return "bool#yes";
+#else
+                        return "str";
+#endif
+                    }
+[nN] NULL           {
+#ifdef PERL
+                        return "bool#no";
+#else
+                        return "str";
+#endif
+                    }
 INTHEX NULL         {   return "int#hex"; }
 INTOCT NULL         {   return "int#oct"; }
 INTSIXTY NULL       {   return "int#base60"; }

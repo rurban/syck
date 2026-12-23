@@ -9,6 +9,8 @@
   - Revived the extensions and added a github actions CI.
   - Added the full external YTS yaml-test-suite for testing full
     1.0, 1.1, 1.2 and 1.3 compliance.
+  - Parse tagged or anchored block collections in a sequence entry, which
+    are indented less than the tag or anchor. (GH #11)
 
 - version: 0.60
   date: 2005-09-19

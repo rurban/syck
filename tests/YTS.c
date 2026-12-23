@@ -1931,6 +1931,63 @@ static void YtsSpecificationExamples_47(CuTest *tc) {
   CuRoundTrip(tc, stream);
 }
 
+/*
+ * Example 8.22 Block Collection Nodes
+ * YTS: 57H4
+ * GH #11: tagged block collections without any content on the first line,
+ * indented less than the tag.
+ */
+static void YtsSpecificationExamples_8_22(CuTest *tc) {
+  TestNode nested[] = {{T_STR, 0, "nested", NULL, 0}, end_node};
+  TestNode seq[] = {{T_STR, 0, "entry", NULL, 0},
+                    {T_SEQ, "tag:yaml.org,2002:seq", 0, nested, 0},
+                    end_node};
+  TestNode foo[] = {
+      {T_STR, 0, "foo", NULL, 0}, {T_STR, 0, "bar", NULL, 0}, end_node};
+  TestNode map[] = {{T_STR, 0, "sequence", NULL, 0},
+                    {T_SEQ, "tag:yaml.org,2002:seq", 0, seq, 0},
+                    {T_STR, 0, "mapping", NULL, 0},
+                    {T_MAP, "tag:yaml.org,2002:map", 0, foo, 0},
+                    end_node};
+  TestNode stream[] = {{T_MAP, 0, 0, map, 0}, end_node};
+  TestNode anchored[] = {{T_STR, 0, "nested", NULL, 0},
+                         {T_STR, 0, "more", NULL, 0}, end_node};
+  TestNode seq2[] = {{T_SEQ, "tag:yaml.org,2002:seq", 0, anchored, 0},
+                     {T_MAP, "tag:yaml.org,2002:map", 0, foo, 0},
+                     {T_STR, 0, "last", NULL, 0}, end_node};
+  TestNode stream2[] = {{T_SEQ, 0, 0, seq2, 0}, end_node};
+
+  CuStreamCompare(tc,
+
+                  /* YAML document */
+                  "sequence: !!seq\n"
+                  "- entry\n"
+                  "- !!seq\n"
+                  " - nested\n"
+                  "mapping: !!map\n"
+                  " foo: bar\n",
+
+                  /* C structure of validations */
+                  stream);
+
+  CuRoundTrip(tc, stream);
+
+  CuStreamCompare(tc,
+
+                  /* YAML document */
+                  "- &a !!seq # with a comment\n"
+                  "\n"
+                  "   # and a deeper indented one\n"
+                  " - nested\n"
+                  " - more\n"
+                  "- !!map\n"
+                  " foo: bar\n"
+                  "- last\n",
+
+                  /* C structure of validations */
+                  stream2);
+}
+
 #ifdef DEBUG_NEW
 /*
  * Example 6.12 Separation Spaces
@@ -2022,6 +2079,7 @@ static CuSuite *SyckGetSuite(void) {
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_42);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_43);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_47);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_8_22);
 #ifdef DEBUG_NEW
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_6_12);
 #endif

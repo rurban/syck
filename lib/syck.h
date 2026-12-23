@@ -322,7 +322,8 @@ struct _syck_level {
     /* Counts nodes emitted at this level, useful for parsing
      * keys and pairs in bytecode */
     int ncount;
-    /* Does node have anchors or tags? */
+    /* Emitter: Does node have anchors or tags?
+     * Parser: Does a seq entry or complex key have anchors or tags only so far? */
     int anctag;
     /* Domain prefixing at the given level */
     char *domain;

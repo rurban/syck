@@ -403,7 +403,7 @@ syck_parser_add_level( SyckParser *p, int len, enum syck_level_status status )
     // FIXME assert(len > p->levels[p->lvl_idx-1].spaces );
     p->levels[p->lvl_idx].spaces = len;
     p->levels[p->lvl_idx].ncount = 0;
-    p->levels[p->lvl_idx].anctag = 0; // only used in emitter->levels yet
+    p->levels[p->lvl_idx].anctag = 0;
     p->levels[p->lvl_idx].domain = syck_strndup( p->levels[p->lvl_idx-1].domain, strlen( p->levels[p->lvl_idx-1].domain ) );
     p->levels[p->lvl_idx].status = status;
     p->lvl_idx += 1;

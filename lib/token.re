@@ -449,6 +449,21 @@ YINDENT             {   /* Isolate spaces */
                             goto Document;
                         }
 
+                        /*
+                         * Only anchors and tags followed the `- ' or `? ' indicator.
+                         * Then the node on the next line may be indented at any column
+                         * deeper than its parent, not just at the column of the
+                         * properties. E.g. "- !!seq\n - nested". GH #11
+                         */
+                        if ( lvl->anctag )
+                        {
+                            lvl->anctag = 0;
+                            if ( indt_len < lvl->spaces && indt_len > ( lvl - 1 )->spaces )
+                            {
+                                lvl->spaces = indt_len;
+                            }
+                        }
+
                         /* Check for open indent */
                         ENSURE_YAML_IEND(lvl, indt_len);
                         ENSURE_YAML_IOPEN(lvl, indt_len, 0);
@@ -461,12 +476,14 @@ YINDENT             {   /* Isolate spaces */
 
 ISEQO               {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl = CURRENT_LEVEL();
+                        lvl->anctag = 0;
                         ADD_LEVEL(lvl->spaces + 1, syck_lvl_iseq);
                         return YYTOKEN[0];
                     }
 
 IMAPO               {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl = CURRENT_LEVEL();
+                        lvl->anctag = 0;
                         ADD_LEVEL(lvl->spaces + 1, syck_lvl_imap);
                         return YYTOKEN[0];
                     }
@@ -479,11 +496,13 @@ CDELIMS             {   POP_LEVEL();
                         {
                             lvl->status = syck_lvl_map;
                         }
+                        lvl->anctag = 0;
                         YYPOS(1);
                         return YYTOKEN[0];
                     }
 
 [-?] ENDSPC         {   ENSURE_YAML_IOPEN(lvl, YYTOKEN - YYLINEPTR, 1);
+                        lvl->anctag = 0;
                         FORCE_NEXT_TOKEN(YAML_IOPEN);
                         if ( *YYCURSOR == '#' || is_newline( YYCURSOR ) || is_newline( YYCURSOR - 1 ) )
                         {
@@ -493,6 +512,8 @@ CDELIMS             {   POP_LEVEL();
                         else /* spaces followed by content uses the space as indentation */
                         {
                             ADD_LEVEL(YYCURSOR - YYLINEPTR, syck_lvl_seq);
+                            /* no content yet, see YINDENT */
+                            CURRENT_LEVEL()->anctag = 1;
                         }
                         return YYTOKEN[0];
                     }
@@ -510,6 +531,7 @@ CDELIMS             {   POP_LEVEL();
                     }
 
 "*" YWORDC+         {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        lvl->anctag = 0;
                         sycklval->name = syck_strndup( YYTOKEN + 1, YYCURSOR - YYTOKEN - 1 );
                         DPRINTF ((stderr, "DEBUG Alias '%s'\n", sycklval->name));
                         return YAML_ALIAS;
@@ -519,12 +541,15 @@ CDELIMS             {   POP_LEVEL();
 "!"                 {   goto TransferMethod; }
 
 "'"                 {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        lvl->anctag = 0;
                         goto SingleQuote; }
 
 "\""                {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        lvl->anctag = 0;
                         goto DoubleQuote; }
 
-YBLOCK              {   if ( is_newline( YYCURSOR - 1 ) )
+YBLOCK              {   lvl->anctag = 0;
+                        if ( is_newline( YYCURSOR - 1 ) )
                         {
                             YYCURSOR--;
                         }
@@ -543,6 +568,7 @@ NULL                {   ENSURE_YAML_IEND(lvl, -1);
                     }
 
 ANY                 {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        lvl->anctag = 0;
                         goto Plain;
                     }
 

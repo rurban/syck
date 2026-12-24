@@ -1,6 +1,6 @@
 --- %YAML:1.0
 - version: 0.70
-  date: 2026-01-??
+  date: 2026-12-24
   changes:
   - 64-bit compatibility
   - fixed memory leaks. Had to bump the API for this to libsyck.so.1.0.0

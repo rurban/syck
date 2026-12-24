@@ -3,8 +3,8 @@ for: [ Ruby, PHP, Python, Perl ]
 by: why the lucky stiff and Reini Urban
 about: >
 
-  Syck is a YAML 1.0 parser, an extension for scripting
-  languages, written in C.
+  Syck is a YAML 1.0, 1.1 and 1.2 parser and emitter, and an
+  extension for scripting languages, written in C.
 
   So what is YAML?  YAML is a simple language for data, similar to JSON.
   Describe objects in plain text.  Load the data into
@@ -21,8 +21,9 @@ links:
 
 status: >
 
-  Syck is about 95% compliant with the old YAML 2002 pre-1.0 spec.
-  Largely, small issues remain.
+  Syck parses YAML 1.2 by default, and passes the yaml-test-suite.
+  A %YAML 1.0 or 1.1 directive, or the default version of the parser
+  select the old specs. The extensions keep the YAML 1.0 types.
   The latest YAML updates after 1.0 added more support
   for tags (i.e. types, classes) and anchors which led to various
   security problems when decoding these.

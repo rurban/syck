@@ -29,12 +29,12 @@ EXTRA_PROGRAMS = fuzz-yaml
 fuzz_yaml_SOURCES = fuzz-yaml.c
 
 # make fuzz                        fuzz the parser with AFL++, until ^C
-# make fuzz AFL_FLAGS='-V 600'     for 10 minutes
+# make fuzz FUZZ_FLAGS='-V 600'    for 10 minutes
 # A 2nd run continues with the previous tests/afl/out.
 AFL_CC = afl-cc
 AFL_FUZZ = afl-fuzz
 AFL_CFLAGS = -g -O2
-AFL_FLAGS =
+FUZZ_FLAGS =
 AFL_DIR = afl
 AFL_ENV = AFL_SKIP_CPUFREQ=1 AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1
 AFL_LIBSRCS = \
@@ -63,8 +63,9 @@ $(AFL_DIR)/in: yaml-test-suite
 .PHONY: fuzz
 fuzz: $(AFL_DIR)/fuzz-yaml $(AFL_DIR)/in
 	in=$(AFL_DIR)/in; test -d $(AFL_DIR)/out/default/queue && in=-; \
+	unset ASAN_OPTIONS UBSAN_OPTIONS; \
 	$(AFL_ENV) $(AFL_FUZZ) -i $$in -o $(AFL_DIR)/out -x $(srcdir)/fuzz-yaml.dict \
-	  $(AFL_FLAGS) -- $(AFL_DIR)/fuzz-yaml
+	  $(FUZZ_FLAGS) -- $(AFL_DIR)/fuzz-yaml
 
 test-yts-full$(EXTEXT): yaml-test-suite
 yaml-test-suite:

@@ -1043,7 +1043,8 @@ TransferMethod2:
 /*!re2c
 ( ENDSPC | NULL )   {   SyckLevel *lvl;
                         YYCURSOR = YYTOKTMP;
-                        if ( YYCURSOR == YYTOKEN + 1 )
+                        /* also a "!!" without a name */
+                        if ( YYCURSOR == YYTOKEN + 1 || qidx == 0 )
                         {
                             free( qstr );
                             return YAML_ITRANSFER;

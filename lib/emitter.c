@@ -580,7 +580,7 @@ ps_analyze_scalar( struct ps_scalar *a, const char *str, long len )
     const char *p = str, *end = str + len;
     int block_indicators = 0, flow_indicators = 0, line_breaks = 0, special_characters = 0;
     int leading_space = 0, leading_break = 0, trailing_space = 0, trailing_break = 0;
-    int break_space = 0, space_break = 0;
+    int break_space = 0, space_break = 0, tabs = 0;
     int preceded_by_whitespace = 1, followed_by_whitespace;
     int previous_space = 0, previous_break = 0;
 
@@ -639,8 +639,12 @@ ps_analyze_scalar( struct ps_scalar *a, const char *str, long len )
                 block_indicators = 1;
             }
         }
-        /* non-ASCII is escaped */
-        if ( !ps_is_printable( p, end ) || c >= 0x80 )
+        /* non-ASCII is escaped. A tab too, but in a block scalar */
+        if ( c == '\t' )
+        {
+            tabs = 1;
+        }
+        else if ( !ps_is_printable( p, end ) || c >= 0x80 )
         {
             special_characters = 1;
         }
@@ -703,6 +707,12 @@ ps_analyze_scalar( struct ps_scalar *a, const char *str, long len )
         a->block_plain_allowed = 0;
         a->single_quoted_allowed = 0;
         a->block_allowed = 0;
+    }
+    if ( tabs )
+    {
+        a->flow_plain_allowed = 0;
+        a->block_plain_allowed = 0;
+        a->single_quoted_allowed = 0;
     }
     if ( line_breaks )
     {
@@ -918,8 +928,14 @@ ps_write_double_quoted( SyckEmitter *e, int indent, const char *str, long len, i
 static void
 ps_write_block_hints( SyckEmitter *e, const char *str, long len )
 {
-    const char *end = str + len;
-    if ( PS_IS_SPACE(str, end) || ps_is_break( str, end ) )
+    const char *end = str + len, *first = str;
+    /* the first line with content sets the indentation, it needs the
+       indicator with a leading space only */
+    while ( first < end && ps_is_break( first, end ) )
+    {
+        first += ps_width( first, end );
+    }
+    if ( PS_IS_SPACE(first, end) )
     {
         char hint[2] = { (char)( '0' + e->indent ), '\0' };
         ps_indicator( e, hint, 0, 0, 0 );

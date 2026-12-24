@@ -90,7 +90,13 @@
             else \
             { \
                 ADD_LEVEL( to_len, syck_lvl_doc ); \
-                if ( reset == 1 ) YYPOS(0); \
+                if ( reset == 1 ) \
+                { \
+                    YYPOS(0); \
+                    /* the token is read again, with the same white space before */ \
+                    if ( parser->lex_flags & LEX_TAB ) parser->lex_flags |= LEX_TAB_NEXT; \
+                    if ( parser->lex_flags & LEX_WS ) parser->lex_flags |= LEX_WS_NEXT; \
+                } \
                 return YAML_IOPEN; \
             } \
         }
@@ -266,6 +272,29 @@
         for ( fi = 0; fi < nl - 1; fi++ ) \
         { \
             QUOTECAT(qstr, qcapa, qidx, '\n'); \
+        } \
+    }
+
+/*
+ * What the lexer did see on the line before the token. The buffer is moved
+ * with every read, so there is no looking back.
+ */
+#define LEX_TAB             1   /* a tab in the white space before the token */
+#define LEX_WS              2   /* white space before the token */
+#define LEX_TAB_NEXT        4   /* the same for the next token: the token did */
+#define LEX_WS_NEXT         8   /*   include the white space after it */
+#define LEX_LAST_TAB        16  /* a tab before the last token */
+#define LEX_IMPLICIT_COLON  32  /* the last ':' followed a key on its line */
+#define LEX_DOCSEP_LINE     64  /* the line starts with the --- marker */
+
+/* The white space of the token from ptr on is before the next token */
+#define LEX_WS_AFTER( ptr ) \
+    { \
+        const char *wp; \
+        for ( wp = (ptr); wp < YYCURSOR; wp++ ) \
+        { \
+            if ( *wp == ' ' ) parser->lex_flags |= LEX_WS_NEXT; \
+            if ( *wp == '\t' ) parser->lex_flags |= LEX_WS_NEXT | LEX_TAB_NEXT; \
         } \
     }
 
@@ -597,6 +626,8 @@ scan_block_scalar( SyckParser *parser, YYSTYPE *sycklval, int blockType, int nlD
         c = block_peek( parser, 0 );
         if ( c == '\0' )
         {
+            /* the last line has spaces only, and no line break */
+            if ( ind > 0 ) breaks++;
             break;
         }
         if ( BLOCK_IS_EOL( c ) )
@@ -608,9 +639,14 @@ scan_block_scalar( SyckParser *parser, YYSTYPE *sycklval, int blockType, int nlD
         }
         if ( indent < 0 )
         {
-            /* the first line with content sets the indentation */
+            /* the first line with content sets the indentation, but not with a tab */
             if ( ind <= parentIndent )
             {
+                if ( c == '\t' && version_ge( parser, 1, 1 ) )
+                {
+                    S_FREE( qstr );
+                    return YAML_INVALID;
+                }
                 break;
             }
             if ( max_empty > ind && version_ge( parser, 1, 1 ) )
@@ -623,6 +659,11 @@ scan_block_scalar( SyckParser *parser, YYSTYPE *sycklval, int blockType, int nlD
         else if ( ind < indent )
         {
             /* less indented, the next node */
+            if ( c == '\t' && version_ge( parser, 1, 1 ) )
+            {
+                S_FREE( qstr );
+                return YAML_INVALID;
+            }
             break;
         }
         if ( ind == 0 && ( c == '-' || c == '.' ) &&
@@ -716,8 +757,16 @@ sycklex( YYSTYPE *sycklval, SyckParser *parser )
         case syck_yaml_utf32:
         case syck_yaml_utf32be:
         {
+            const int forced = ( parser->force_token != 0 );
             int tok = sycklex_yaml_utf8( sycklval, parser );
             parser->last_token = tok;
+            if ( !forced )
+            {
+                if ( parser->lex_flags & LEX_TAB )
+                    parser->lex_flags |= LEX_LAST_TAB;
+                else
+                    parser->lex_flags &= ~LEX_LAST_TAB;
+            }
             /* a quoted scalar is a JSON-like key in a flow collection */
             if ( tok == YAML_PLAIN &&
                  ( sycklval->nodeData->data.str->style == scalar_1quote ||
@@ -744,6 +793,8 @@ int
 sycklex_yaml_utf8( YYSTYPE *sycklval, SyckParser *parser )
 {
     int doc_level = 0;
+    /* a line break before the token, in this call */
+    int saw_newline = 0;
     if ( YYCURSOR == NULL )
     {
         syck_parser_read( parser );
@@ -754,6 +805,14 @@ sycklex_yaml_utf8( YYSTYPE *sycklval, SyckParser *parser )
         int t = parser->force_token;
         parser->force_token = 0;
         return t;
+    }
+
+    /* the white space, which the last token did include */
+    {
+        const int next = parser->lex_flags;
+        parser->lex_flags &= ~( LEX_TAB | LEX_WS | LEX_TAB_NEXT | LEX_WS_NEXT );
+        if ( next & LEX_TAB_NEXT ) parser->lex_flags |= LEX_TAB;
+        if ( next & LEX_WS_NEXT ) parser->lex_flags |= LEX_WS;
     }
 
 /*!re2c
@@ -800,6 +859,7 @@ Header:
                         if ( lvl->status == syck_lvl_header )
                         {
                             parser->doctype |= syck_doctype_start;
+                            parser->lex_flags |= LEX_DOCSEP_LINE;
                             YYPOS(3);
                             goto Directive;
                         }
@@ -872,6 +932,12 @@ DIRLINE             {   SyckLevel *lvl = CURRENT_LEVEL();
                             SET_VERSION( YYTOKEN );
                             version = 1;
                         }
+                        else if ( len >= 5 && strncmp( YYTOKEN, "%YAML", 5 ) == 0 &&
+                                  ( len == 5 || YYTOKEN[5] == ' ' || YYTOKEN[5] == '\t' ) )
+                        {
+                            /* no version */
+                            return YAML_INVALID;
+                        }
                         else if ( len > 5 && strncmp( YYTOKEN, "%TAG ", 5 ) == 0 )
                         {
                             /* %TAG !handle! prefix */
@@ -929,10 +995,17 @@ VERSION_DIR         {   sycklval->name = syck_strndup( YYTOKEN + 6, YYCURSOR - Y
                     }
 
 YINDENT             {   GOBBLE_UP_YAML_INDENT( doc_level, YYTOKEN );
+                        saw_newline = 1;
+                        parser->lex_flags = ( parser->lex_flags & ~( LEX_TAB | LEX_DOCSEP_LINE ) ) | LEX_WS;
                         goto Header;
                     }
 
 SPCTAB+             {   doc_level = YYCURSOR - YYLINEPTR;
+                        parser->lex_flags |= LEX_WS;
+                        if ( memchr( YYTOKEN, '\t', YYCURSOR - YYTOKEN ) != NULL )
+                        {
+                            parser->lex_flags |= LEX_TAB;
+                        }
                         goto Header;
                     }
 
@@ -972,11 +1045,25 @@ YINDENT             {   /* Isolate spaces */
                         GOBBLE_UP_YAML_INDENT( indt_len, YYTOKEN );
                         lvl = CURRENT_LEVEL();
                         doc_level = 0;
+                        saw_newline = 1;
+                        parser->lex_flags = ( parser->lex_flags & ~( LEX_TAB | LEX_DOCSEP_LINE ) ) | LEX_WS;
 
                         /* XXX: Comment lookahead */
                         if ( *YYCURSOR == '#' )
                         {
                             goto Document;
+                        }
+                        /* A line with white space only is empty, also with tabs,
+                           as is one with a comment after them */
+                        if ( *YYCURSOR == '\t' )
+                        {
+                            char *p = YYCURSOR;
+                            while ( *p == ' ' || *p == '\t' ) p++;
+                            if ( is_newline( p ) || *p == '#' || *p == '\0' )
+                            {
+                                YYCURSOR = p;
+                                goto Document;
+                            }
                         }
 
                         /* Ignore indentation inside inlines */
@@ -1182,18 +1269,32 @@ CDELIMS             {   const int lines = ( lvl->status == syck_lvl_iseq || lvl-
                         {
                             return YYTOKEN[0];
                         }
+                        /* the indicator at the end of the stream */
+                        if ( *YYCURSOR == '\0' )
+                        {
+                            goto ValueIndicator;
+                        }
                         ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl->anctag = 0;
                         goto Plain;
                     }
 
-[:,] ENDSPC         {   if ( *YYTOKEN == ':' && lvl->status != syck_lvl_imap && lvl->status != syck_lvl_iseq )
+[:,] ENDSPC         {
+ValueIndicator:
+                        parser->lex_flags &= ~LEX_IMPLICIT_COLON;
+                        if ( *YYTOKEN == ':' && lvl->status != syck_lvl_imap && lvl->status != syck_lvl_iseq )
                         {
                             /* A block mapping does not start on the line of the --- */
                             if ( lvl->status != syck_lvl_map && version_ge( parser, 1, 2 ) &&
-                                 YYLINEPTR >= parser->buffer &&
-                                 YYLINEPTR <= YYTOKEN - 4 && strncmp( YYLINEPTR, "---", 3 ) == 0 &&
-                                 ( YYLINEPTR[3] == ' ' || YYLINEPTR[3] == '\t' ) )
+                                 ( parser->lex_flags & LEX_DOCSEP_LINE ) )
+                            {
+                                return YAML_INVALID;
+                            }
+                            /* The indentation of a key counts, so no tab before it */
+                            if ( version_ge( parser, 1, 1 ) && lvl->ncount != 1 && !saw_newline &&
+                                 ( parser->lex_flags & LEX_LAST_TAB ) &&
+                                 ( parser->last_token == YAML_PLAIN || parser->last_token == '"' ||
+                                   parser->last_token == YAML_ALIAS ) )
                             {
                                 return YAML_INVALID;
                             }
@@ -1204,10 +1305,15 @@ CDELIMS             {   const int lines = ( lvl->status == syck_lvl_iseq || lvl-
                              * The value of the explicit key is a node of its own,
                              * indented as the entry of a sequence: ": key: value"
                              */
-                            if ( lvl->ncount == 1 )
+                            if ( lvl->ncount != 1 )
+                            {
+                                parser->lex_flags |= LEX_IMPLICIT_COLON;
+                            }
+                            else
                             {
                                 lvl->ncount = 0;
                                 lvl->anctag = 0;
+                                LEX_WS_AFTER( YYTOKEN + 1 );
                                 FORCE_NEXT_TOKEN(YAML_IOPEN);
                                 if ( *YYCURSOR == '#' || is_newline( YYCURSOR ) || is_newline( YYCURSOR - 1 ) )
                                 {
@@ -1234,6 +1340,7 @@ CDELIMS             {   const int lines = ( lvl->status == syck_lvl_iseq || lvl-
                     }
 
 [-?] ENDSPC         {   /* an explicit key in a flow collection, but no block sequence */
+BlockIndicator:
                         if ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap )
                         {
                             if ( *YYTOKEN == '?' )
@@ -1246,22 +1353,22 @@ CDELIMS             {   const int lines = ( lvl->status == syck_lvl_iseq || lvl-
                                 return YAML_INVALID;
                             }
                         }
+                        /* Its indentation counts, so no tab before it */
+                        if ( version_ge( parser, 1, 1 ) && ( parser->lex_flags & LEX_TAB ) )
+                        {
+                            return YAML_INVALID;
+                        }
                         /* A block sequence does not start after a key or a property
                            on the same line */
-                        if ( *YYTOKEN == '-' && version_ge( parser, 1, 1 ) &&
-                             ( parser->last_token == ':' || IS_PROPERTY( parser->last_token ) ) )
+                        if ( *YYTOKEN == '-' && version_ge( parser, 1, 1 ) && !saw_newline &&
+                             ( ( parser->last_token == ':' && ( parser->lex_flags & LEX_IMPLICIT_COLON ) ) ||
+                               IS_PROPERTY( parser->last_token ) ) )
                         {
-                            /* but after the - ? : indicators */
-                            const char *bp = YYTOKEN;
-                            while ( bp > YYLINEPTR && bp > parser->buffer &&
-                                    strchr( " \t-?:", bp[-1] ) != NULL ) bp--;
-                            if ( bp > YYLINEPTR && bp > parser->buffer )
-                            {
-                                return YAML_INVALID;
-                            }
+                            return YAML_INVALID;
                         }
                         ENSURE_YAML_IOPEN(lvl, YYTOKEN - YYLINEPTR, 1);
                         lvl->anctag = 0;
+                        LEX_WS_AFTER( YYTOKEN + 1 );
                         /* an explicit key, its value might follow on the next lines */
                         if ( *YYTOKEN == '?' )
                         {
@@ -1374,8 +1481,8 @@ YBLOCK              {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                     }
 
 "#"                 {   /* a comment needs white space before */
-                        if ( YYTOKEN > YYLINEPTR && YYTOKEN > parser->buffer &&
-                             YYTOKEN[-1] != ' ' && YYTOKEN[-1] != '\t' && version_ge( parser, 1, 1 ) )
+                        if ( !( parser->lex_flags & LEX_WS ) && YYTOKEN != YYLINEPTR &&
+                             version_ge( parser, 1, 1 ) )
                         {
                             return YAML_INVALID;
                         }
@@ -1394,7 +1501,13 @@ YBLOCK              {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         goto Plain;
                     }
 
-SPCTAB+             {   goto Document; }
+SPCTAB+             {   parser->lex_flags |= LEX_WS;
+                        if ( memchr( YYTOKEN, '\t', YYCURSOR - YYTOKEN ) != NULL )
+                        {
+                            parser->lex_flags |= LEX_TAB;
+                        }
+                        goto Document;
+                    }
 
 NULL                {   ENSURE_YAML_IEND(lvl, -1);
                         YYPOS(0);
@@ -1405,6 +1518,11 @@ ANY                 {   if ( IS_BOM( YYTOKEN ) )
                         {
                             /* not inside a document */
                             return YAML_INVALID;
+                        }
+                        /* a block indicator at the end of the stream */
+                        if ( ( *YYTOKEN == '-' || *YYTOKEN == '?' ) && *YYCURSOR == '\0' )
+                        {
+                            goto BlockIndicator;
                         }
                         /* a single dash is no plain scalar in a flow collection */
                         if ( *YYTOKEN == '-' && ( *YYCURSOR == ',' || *YYCURSOR == ']' || *YYCURSOR == '}' ) &&
@@ -1436,7 +1554,10 @@ DIR                 {   if ( strncmp( YYTOKTMP, "%YAML:", 6 ) == 0 && YYCURSOR -
                         goto Directive;
                     }
 
-SPCTAB+             {   goto Directive; }
+SPCTAB+             {   /* before the token after the --- */
+                        LEX_WS_AFTER( YYTOKTMP );
+                        goto Directive;
+                    }
 
 VERSION_DIR         {   SET_VERSION( YYTOKTMP );
                         goto Directive;
@@ -1515,6 +1636,11 @@ ALLX                {
                         {
                             S_FREE( qstr );
                             return YAML_INVALID;
+                        }
+                        /* the value indicator on the next line: drop the folded break */
+                        if ( plvl->status == syck_lvl_iseq || plvl->status == syck_lvl_imap )
+                        {
+                            PLAIN_IS_INL();
                         }
                         RETURN_IMPLICIT();
                     }
@@ -1988,9 +2114,17 @@ ScalarBlock:
             {
                 nlDoWhat = NL_KEEP;
             }
-            else if ( isdigit( (unsigned char)*yyt ) && forceIndent < 0 )
+            else if ( isdigit( (unsigned char)*yyt ) )
             {
-                forceIndent = strtol( yyt, NULL, 10 );
+                /* one digit from 1 to 9 */
+                if ( ( forceIndent >= 0 || *yyt == '0' ) && version_ge( parser, 1, 1 ) )
+                {
+                    return YAML_INVALID;
+                }
+                if ( forceIndent < 0 )
+                {
+                    forceIndent = strtol( yyt, NULL, 10 );
+                }
             }
         }
         return scan_block_scalar( parser, sycklval, blockType, nlDoWhat, forceIndent, parentIndent );

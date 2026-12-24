@@ -708,10 +708,12 @@ static int same_but_stream_markers(const char *expected, const char *got) {
 static const char *const out_as_nodes[] = {
   "4ABK", /* writes the empty values as null */
   "5T43", /* drops the quotes of its keys */
+  "9MQT/00", /* drops the quotes of its scalar */
   "6WLZ", /* the root scalar on the line after its --- and tag */
-  "7T8X", /* no indentation indicator with a leading line break. K858 and R4YG have it */
-  "J3BT", /* a literal with a tab. T5N4 and 4ZYM want that in double quotes */
-  "M9B4", /* the very events of T5N4, which wants double quotes */
+  "K858", /* an indentation indicator for a line break only. 7T8X and JEF9 have none */
+  "R4YG", /* and for leading line breaks */
+  "T5N4", /* a literal with a tab in double quotes. With the very events M9B4 keeps it */
+  "4ZYM", /* as do J3BT, 96NN and Y79Y/001 */
   NULL};
 
 static int is_null_node(const TestNode *n) {
@@ -790,7 +792,8 @@ static int same_yaml_nodes(const char *yaml1, const char *yaml2) {
 int compare_out(CuTest *tc, const char *name, FILE *fh, const CuString *cs, const char *in_yaml) {
   const size_t len = strlen(name);
   for (int i = 0; out_as_nodes[i]; i++) {
-    if (len >= 4 && strcmp(name + len - 4, out_as_nodes[i]) == 0) {
+    const size_t ilen = strlen(out_as_nodes[i]);
+    if (len >= ilen && strcmp(name + len - ilen, out_as_nodes[i]) == 0) {
       CuString *file_cs = CuSlurpFile(fh);
       const int same = same_but_stream_markers(file_cs->buffer, cs->buffer) ||
                        same_yaml_nodes(file_cs->buffer, in_yaml);

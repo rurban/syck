@@ -70,6 +70,11 @@ doc     : atoms
            ((SyckParser *)parser)->root = syck_hdlr_add_node( (SyckParser *)parser, $1 );
            YYDPRINTF ((stderr, "root=%lu (%d)\n", ((SyckParser *)parser)->root, __LINE__));
         }
+        /* only an anchor or tag */
+        | empty_key
+        {
+           ((SyckParser *)parser)->root = syck_hdlr_add_node( (SyckParser *)parser, $1 );
+        }
         | YAML_DOCSEP atom_or_empty
         {
            ((SyckParser *)parser)->root = syck_hdlr_add_node( (SyckParser *)parser, $2 );

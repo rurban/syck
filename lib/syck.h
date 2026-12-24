@@ -423,6 +423,8 @@ struct _syck_parser {
     /* The %TAG directives of the document: pairs of handle and prefix */
     char **tag_directives;
     int tag_directives_count;
+    /* What the lexer did see before the current token */
+    int lex_flags;
 };
 
 /*

@@ -856,7 +856,7 @@ ps_write_double_quoted( SyckEmitter *e, int indent, const char *str, long len, i
              c == '"' || c == '\\' )
         {
             unsigned long value;
-            char buf[12];
+            char buf[20];
             int k;
             value = ( c & 0x80 ) == 0x00 ? ( c & 0x7F ) :
                     ( c & 0xE0 ) == 0xC0 ? ( c & 0x1F ) :

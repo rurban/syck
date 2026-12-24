@@ -347,7 +347,7 @@ int syckwrap(void);
 static void eat_comments( SyckParser *parser );
 
 static int
-newline_len( char *ptr )
+newline_len( const char *ptr )
 {
     if ( *ptr == '\n' )
         return 1;
@@ -359,7 +359,7 @@ newline_len( char *ptr )
 }
 
 static int
-is_newline( char *ptr )
+is_newline( const char *ptr )
 {
     return newline_len( ptr );
 }

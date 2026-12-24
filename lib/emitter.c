@@ -76,12 +76,15 @@ syck_base64dec( char *s, long len, long *out_len )
             b64_xtable[(int)b64_table[i]] = i;
         }
     }
+    /* The table is indexed by unsigned chars, and nothing is read
+       behind the input, which needs no ending \0. CVE-2026-57075 */
     while (s < send) {
-        while (s[0] == '\r' || s[0] == '\n') { s++; }
-        if ((a = b64_xtable[(int)s[0]]) == -1) break;
-        if ((b = b64_xtable[(int)s[1]]) == -1) break;
-        if ((c = b64_xtable[(int)s[2]]) == -1) break;
-        if ((d = b64_xtable[(int)s[3]]) == -1) break;
+        while (s < send && (s[0] == '\r' || s[0] == '\n')) { s++; }
+        if (s >= send) break;
+        if ((a = b64_xtable[(unsigned char)s[0]]) == -1) break;
+        if (s + 1 >= send || (b = b64_xtable[(unsigned char)s[1]]) == -1) break;
+        if (s + 2 >= send || (c = b64_xtable[(unsigned char)s[2]]) == -1) break;
+        if (s + 3 >= send || (d = b64_xtable[(unsigned char)s[3]]) == -1) break;
         *end++ = a << 2 | b >> 4;
         *end++ = b << 4 | c >> 2;
         *end++ = c << 6 | d;

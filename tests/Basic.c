@@ -9,6 +9,7 @@
 
 #include "CuTest.h"
 #include "syck.h"
+#include <string.h>
 
 //
 // Test allocating a single node of kind 'str'.
@@ -106,8 +107,32 @@ static void TestSyckMapUpdate(CuTest *tc) {
   syck_free_node(&n1);
 }
 
+//
+// The base64 decoder with bytes over 0x7f, and without an ending \0.
+//
+static void TestSyckBase64Dec(CuTest *tc) {
+  long len = -1;
+  char *raw = S_ALLOC_N(char, 3);
+  char *out = syck_base64dec((char *)"WUFNTA==", 8, &len);
+
+  CuAssertIntEquals(tc, 4, len);
+  CuAssertStrEquals(tc, "YAML", out);
+  S_FREE(out);
+
+  out = syck_base64dec((char *)"\x80\x80\x80\x80", 4, &len);
+  CuAssertIntEquals(tc, 0, len);
+  S_FREE(out);
+
+  memcpy(raw, "WUF", 3);
+  out = syck_base64dec(raw, 3, &len);
+  CuAssertIntEquals(tc, 0, len);
+  S_FREE(out);
+  S_FREE(raw);
+}
+
 static CuSuite *SyckGetSuite(void) {
   CuSuite *suite = CuSuiteNew();
+  SUITE_ADD_TEST(suite, TestSyckBase64Dec);
   SUITE_ADD_TEST(suite, TestSyckNodeAlloc);
   SUITE_ADD_TEST(suite, TestSyckSeqAlloc);
   SUITE_ADD_TEST(suite, TestSyckMapAlloc);

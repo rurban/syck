@@ -170,6 +170,74 @@ static void TestSyckParseMultidoc(SHIM(CuTest *tc)) {
   syck_free_parser(parser);
 }
 
+//
+// Scalars over the end of the read buffer.
+//
+#define OVER_GROUPS 100
+static const char over_yaml[] =
+    "- |\n  literal line one\n  literal line two\n"
+    "- >\n  folded one\n  folded two\n"
+    "- \"double quoted\n  folded\"\n"
+    "- 'single quoted'\n"
+    "- plain scalar words\n";
+static const char *const over_scalars[] = {
+    "literal line one\nliteral line two\n", "folded one folded two\n",
+    "double quoted folded", "single quoted", "plain scalar words"};
+
+struct over_state {
+  long scalars, wrong, entries;
+};
+
+static SYMID
+SyckParseOverHandler(SyckParser *p, SyckNode *n) {
+  struct over_state *state = (struct over_state *)p->bonus;
+  if (n->kind == syck_seq_kind) {
+    state->entries = n->data.list->idx;
+  }
+  else if (n->kind == syck_str_kind) {
+    const char *want = over_scalars[state->scalars % 5];
+    if ((size_t)n->data.str->len != strlen(want) ||
+        memcmp(n->data.str->ptr, want, n->data.str->len) != 0)
+      state->wrong++;
+    state->scalars++;
+  }
+  return 1112;
+}
+
+static void TestSyckParseOverBuffer(CuTest *tc) {
+  const size_t group = sizeof(over_yaml) - 1;
+  char *yaml = S_ALLOC_N(char, group + 3 + OVER_GROUPS * group + 1);
+  size_t pad;
+  int i;
+
+  /* a comment of every length moves the end of the buffer over all bytes */
+  for (pad = 0; pad < group; pad++) {
+    struct over_state state = {0, 0, 0};
+    SyckParser *parser = syck_new_parser();
+    char *s = yaml;
+
+    *s++ = '#';
+    memset(s, 'x', pad);
+    s += pad;
+    *s++ = '\n';
+    for (i = 0; i < OVER_GROUPS; i++) {
+      memcpy(s, over_yaml, group);
+      s += group;
+    }
+    *s = '\0';
+
+    parser->bonus = &state;
+    syck_parser_handler(parser, SyckParseOverHandler);
+    syck_parser_str_auto(parser, yaml, NULL);
+    syck_parse(parser);
+    CuAssertIntEquals(tc, 0, state.wrong);
+    CuAssertIntEquals(tc, 5 * OVER_GROUPS, state.scalars);
+    CuAssertIntEquals(tc, 5 * OVER_GROUPS, state.entries);
+    syck_free_parser(parser);
+  }
+  S_FREE(yaml);
+}
+
 static CuSuite *SyckGetSuite(void) {
   CuSuite *suite = CuSuiteNew();
   SUITE_ADD_TEST(suite, TestSyckReadString);
@@ -178,6 +246,7 @@ static CuSuite *SyckGetSuite(void) {
   SUITE_ADD_TEST(suite, TestSyckParseMap);
   SUITE_ADD_TEST(suite, TestSyckParseFold);
   SUITE_ADD_TEST(suite, TestSyckParseMultidoc);
+  SUITE_ADD_TEST(suite, TestSyckParseOverBuffer);
   return suite;
 }
 

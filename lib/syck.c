@@ -528,8 +528,10 @@ syck_move_tokens( SyckParser *p )
     if ( p->token == NULL )
         return 0;
 
+    /* With the token at the limit nothing is kept, but the pointers
+       must move to the start of the buffer */
     skip = p->limit - p->token;
-    if ( skip < 1 ) // TODO perl has < 0
+    if ( skip < 0 )
         return 0;
 
     if ( ( count = p->token - p->buffer ) )

@@ -1,4 +1,17 @@
 --- %YAML:1.0
+- version: 0.71
+  date: 2026-12-24
+  changes:
+  - Fix truncated documents: with a line of a block scalar at the end of
+    the 4096 byte read buffer the document ended there, without an error.
+    Regression in 0.70.
+  - Fix an out-of-bounds read in syck_base64dec with bytes over 0x7f in a
+    !!binary scalar, CVE-2026-57075. It needs no ending \0 anymore.
+  - perl: add the tests for the four CVE's fixed in YAML::Syck 1.47.
+    CVE-2026-13713, CVE-2026-57076 and CVE-2026-57077 do not apply.
+  - Add bench/ with benchmarks against libyaml and its python, ruby, php
+    and perl bindings.
+
 - version: 0.70
   date: 2026-12-24
   changes:

@@ -1,5 +1,5 @@
 # Process this file with autoconf to produce a configure script.
-AC_INIT([syck],[0.70],[rurban@cpan.org],[syck],
+AC_INIT([syck],[0.71],[rurban@cpan.org],[syck],
         [https://github.com/rurban/syck/])
 AC_CONFIG_AUX_DIR(config)
 AC_PREREQ([2.50])

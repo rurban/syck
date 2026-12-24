@@ -1,4 +1,4 @@
-released: { name: Syck, version: 0.70 }
+released: { name: Syck, version: 0.71 }
 for: [ Ruby, PHP, Python, Perl ]
 by: why the lucky stiff and Reini Urban
 about: >
@@ -60,8 +60,8 @@ installation: >
 
   To compile libsyck, first download libsyck.
 
-    tar xzvf syck-0.70.tar.gz
-    cd syck-0.70
+    tar xzvf syck-0.71.tar.gz
+    cd syck-0.71
     ./configure
     make
     make check
@@ -122,7 +122,7 @@ examples:
          [released] => Array
              (   
                  [name] => Syck
-                 [version] => 0.70
+                 [version] => 0.71
              )
 
      .. and so on ..

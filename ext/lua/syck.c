@@ -406,7 +406,7 @@ static void set_info (lua_State *L)
 	lua_rawset(L, -3);
 	//lua_settable (L, -3);
 	lua_pushliteral (L, "_VERSION");
-	lua_pushliteral (L, "0.70");
+	lua_pushliteral (L, "0.71");
 	//lua_settable (L, -3);
 	lua_rawset(L, -3);
 }

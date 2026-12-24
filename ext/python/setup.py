@@ -14,7 +14,7 @@ uninstalled = os.path.isdir(dotlibs)
 
 setup(
     name="syck",
-    version="0.70",
+    version="0.71",
     description="YAML loader and dumper with libsyck",
     url="https://github.com/rurban/syck",
     license="MIT",

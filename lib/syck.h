@@ -14,7 +14,7 @@
 #define SYCK_YAML_MAJOR 1
 #define SYCK_YAML_MINOR 2
 
-#define SYCK_VERSION    "0.70"
+#define SYCK_VERSION    "0.71"
 #define YAML_DOMAIN     "yaml.org,2002"
 
 #ifdef HAVE_CONFIG_H

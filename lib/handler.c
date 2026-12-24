@@ -196,6 +196,25 @@ syck_hdlr_get_anchor( SyckParser *p, char *a )
     return n;
 }
 
+/*
+ * The non-specific tag "!": a string since YAML 1.2, not resolved by its content.
+ */
+void
+syck_set_nonspecific_tag( SyckParser *p, SyckNode *n )
+{
+    n->explicit_tag = 2;
+    if ( n->kind == syck_str_kind && syck_parser_version_ge( p, 1, 2 ) )
+    {
+        if ( n->type_id != NULL )
+        {
+            S_FREE( n->type_id );
+        }
+        n->type_id = p->taguri_expansion == 1
+            ? syck_taguri( YAML_DOMAIN, "str", 3 )
+            : syck_strndup( "str", 3 );
+    }
+}
+
 void
 syck_add_transfer( char *uri, SyckNode *n, int taguri )
 {

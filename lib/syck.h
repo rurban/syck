@@ -264,7 +264,7 @@ struct _syck_node {
     } data;
     /* Shortcut node */
     void *shortcut;
-    /* The tag was given in the document, not resolved */
+    /* The tag was given in the document, not resolved. 2 for the non-specific "!" */
     int explicit_tag;
 };
 
@@ -420,6 +420,9 @@ struct _syck_parser {
     void *bonus;
     /* Replaced anchor nodes, which might still be used by the grammar */
     st_table *dead_nodes;
+    /* The %TAG directives of the document: pairs of handle and prefix */
+    char **tag_directives;
+    int tag_directives_count;
 };
 
 /*
@@ -527,6 +530,7 @@ EXPORT __attribute__warn_unused_result__
 __attribute__returns_nonnull__
 SyckNode *syck_hdlr_get_anchor( SyckParser *p, char *a );
 EXPORT void syck_add_transfer( char *uri, SyckNode *n, int taguri );
+void syck_set_nonspecific_tag( SyckParser *p, SyckNode *n );
 EXPORT __attribute__warn_unused_result__
 char *syck_xprivate( const char *type_id, int type_len );
 EXPORT __attribute__malloc__
@@ -617,6 +621,10 @@ EXPORT void syck_parser_error_handler( SyckParser *p, SyckErrorHandler );
 EXPORT void syck_parser_bad_anchor_handler( SyckParser *p, SyckBadAnchorHandler );
 EXPORT void syck_parser_set_input_type( SyckParser *p, enum syck_parser_input input_type );
 EXPORT void syck_parser_set_default_version( SyckParser *p, int major, int minor );
+int syck_parser_version_ge( const SyckParser *p, int major, int minor );
+int syck_parser_add_tag_directive( SyckParser *p, const char *handle, long hlen,
+                                   const char *prefix, long plen );
+const char *syck_parser_tag_prefix( const SyckParser *p, const char *handle, long hlen );
 EXPORT void syck_parser_file( SyckParser *p, FILE *, SyckIoFileRead );
 EXPORT void syck_parser_str( SyckParser *p, char *, long, SyckIoStrRead );
 EXPORT void syck_parser_str_auto( SyckParser *p, const char *, SyckIoStrRead );

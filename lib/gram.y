@@ -130,6 +130,7 @@ empty           : indent_open empty indent_end
                       (void)$1;
                       try_tag_implicit( (SyckParser *)parser, $2 );
                    }
+                   syck_set_nonspecific_tag( (SyckParser *)parser, $2 );
                    $$ = $2;
                 }
                 | YAML_TRANSFER empty
@@ -192,6 +193,7 @@ word_rep    : YAML_TRANSFER word_rep
                {
                   try_tag_implicit( (SyckParser *)parser, $2 );
                }
+               syck_set_nonspecific_tag( (SyckParser *)parser, $2 );
                $$ = $2;
             }
             | YAML_ANCHOR word_rep

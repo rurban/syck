@@ -153,7 +153,7 @@ CuStreamCompareX(CuTest *tc, const TestNode *s1, TestNode *s2) {
   int i = 0;
   while (1) {
     CuAssertIntEquals(tc, s1[i].type, s2[i].type);
-    if (s1[i].type == T_END)
+    if (s1[i].type == T_END || s1[i].type != s2[i].type)
       return;
     if (s2[i].type == T_END)
       CuFail(tc, "parsed stream ended prematurely");
@@ -368,7 +368,9 @@ static int seen_node(struct seen_nodes *seen, const TestNode *n) {
 static void emit_props(CuString *cs, const TestNode *n) {
   if (n->anchor)
     CuStringAppendFormat(cs, " &%s", n->anchor);
-  if (n->tag && n->explicit_tag) {
+  if (n->explicit_tag == 2) {
+    CuStringAppend(cs, " <!>");
+  } else if (n->tag && n->explicit_tag) {
     if (strncmp(n->tag, "x-private:", 10) == 0)
       CuStringAppendFormat(cs, " <!%s>", &n->tag[10]);
     else if (n->tag[0] == '\0')
@@ -454,7 +456,7 @@ static void yts_output_handler(SyckEmitter *emitter, const char *str, long len) 
 static void yts_emitter_handler(SyckEmitter *emitter, st_data_t data) {
   TestNode *node = (TestNode *)data;
   struct yts_out *out = (struct yts_out *)emitter->bonus;
-  const char *tag = node->explicit_tag ? node->tag : NULL;
+  const char *tag = node->explicit_tag == 2 ? "!" : node->explicit_tag ? node->tag : NULL;
   int i = 0;
 
   if (seen_node(&out->seen, node)) {

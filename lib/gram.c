@@ -559,14 +559,14 @@ static const yytype_int8 yytranslate[] =
 static const yytype_int16 yyrline[] =
 {
        0,    58,    58,    63,    68,    77,    83,    84,    87,    88,
-      93,    98,   107,   113,   114,   117,   122,   126,   135,   140,
-     145,   159,   160,   163,   166,   169,   170,   178,   183,   188,
-     197,   201,   209,   222,   223,   233,   234,   235,   236,   237,
-     243,   247,   253,   259,   264,   269,   274,   279,   283,   289,
-     293,   298,   307,   312,   317,   324,   328,   335,   336,   342,
-     347,   354,   359,   364,   369,   374,   378,   384,   385,   391,
-     401,   418,   419,   431,   439,   448,   456,   461,   466,   473,
-     474,   483,   490
+      93,    98,   107,   113,   114,   117,   122,   126,   136,   141,
+     146,   160,   161,   164,   167,   170,   171,   179,   184,   189,
+     199,   203,   211,   224,   225,   235,   236,   237,   238,   239,
+     245,   249,   255,   261,   266,   271,   276,   281,   285,   291,
+     295,   300,   309,   314,   319,   326,   330,   337,   338,   344,
+     349,   356,   361,   366,   371,   376,   380,   386,   387,   393,
+     403,   420,   421,   433,   441,   450,   458,   463,   468,   475,
+     476,   485,   492
 };
 #endif
 
@@ -1590,31 +1590,32 @@ yyreduce:
                       (void)(yyvsp[-1].name);
                       try_tag_implicit( (SyckParser *)parser, (yyvsp[0].nodeData) );
                    }
+                   syck_set_nonspecific_tag( (SyckParser *)parser, (yyvsp[0].nodeData) );
                    (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1596 "gram.c"
+#line 1597 "gram.c"
     break;
 
   case 18: /* empty: YAML_TRANSFER empty  */
-#line 136 "gram.y"
+#line 137 "gram.y"
                 {
                     syck_add_transfer( (yyvsp[-1].name), (yyvsp[0].nodeData), ((SyckParser *)parser)->taguri_expansion );
                     (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1605 "gram.c"
+#line 1606 "gram.c"
     break;
 
   case 19: /* empty: YAML_TAGURI empty  */
-#line 141 "gram.y"
+#line 142 "gram.y"
                 {
                     syck_add_transfer( (yyvsp[-1].name), (yyvsp[0].nodeData), 0 );
                     (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1614 "gram.c"
+#line 1615 "gram.c"
     break;
 
   case 20: /* empty: YAML_ANCHOR empty  */
-#line 146 "gram.y"
+#line 147 "gram.y"
                 {
                    /*
                     * _Anchors_: The language binding must keep a separate symbol table
@@ -1623,50 +1624,51 @@ yyreduce:
                     */
                    (yyval.nodeData) = syck_hdlr_add_anchor( (SyckParser *)parser, (yyvsp[-1].name), (yyvsp[0].nodeData) );
                 }
-#line 1627 "gram.c"
+#line 1628 "gram.c"
     break;
 
   case 27: /* word_rep: YAML_TRANSFER word_rep  */
-#line 179 "gram.y"
+#line 180 "gram.y"
             {
                syck_add_transfer( (yyvsp[-1].name), (yyvsp[0].nodeData), ((SyckParser *)parser)->taguri_expansion );
                (yyval.nodeData) = (yyvsp[0].nodeData);
             }
-#line 1636 "gram.c"
+#line 1637 "gram.c"
     break;
 
   case 28: /* word_rep: YAML_TAGURI word_rep  */
-#line 184 "gram.y"
+#line 185 "gram.y"
             {
                syck_add_transfer( (yyvsp[-1].name), (yyvsp[0].nodeData), 0 );
                (yyval.nodeData) = (yyvsp[0].nodeData);
             }
-#line 1645 "gram.c"
+#line 1646 "gram.c"
     break;
 
   case 29: /* word_rep: YAML_ITRANSFER word_rep  */
-#line 189 "gram.y"
+#line 190 "gram.y"
             {
                (void)(yyvsp[-1].name);
                if ( ((SyckParser *)parser)->implicit_typing == 1 )
                {
                   try_tag_implicit( (SyckParser *)parser, (yyvsp[0].nodeData) );
                }
+               syck_set_nonspecific_tag( (SyckParser *)parser, (yyvsp[0].nodeData) );
                (yyval.nodeData) = (yyvsp[0].nodeData);
             }
-#line 1658 "gram.c"
+#line 1660 "gram.c"
     break;
 
   case 30: /* word_rep: YAML_ANCHOR word_rep  */
-#line 198 "gram.y"
+#line 200 "gram.y"
             {
                (yyval.nodeData) = syck_hdlr_add_anchor( (SyckParser *)parser, (yyvsp[-1].name), (yyvsp[0].nodeData) );
             }
-#line 1666 "gram.c"
+#line 1668 "gram.c"
     break;
 
   case 31: /* word_rep: YAML_ALIAS  */
-#line 202 "gram.y"
+#line 204 "gram.y"
             {
                /*
                 * _Aliases_: The anchor symbol table is scanned for the anchor name.
@@ -1674,11 +1676,11 @@ yyreduce:
                 */
                (yyval.nodeData) = syck_hdlr_get_anchor( (SyckParser *)parser, (yyvsp[0].name) );
             }
-#line 1678 "gram.c"
+#line 1680 "gram.c"
     break;
 
   case 32: /* word_rep: YAML_WORD  */
-#line 210 "gram.y"
+#line 212 "gram.y"
             {
                SyckNode *n = (yyvsp[0].nodeData);
                if ( ((SyckParser *)parser)->taguri_expansion == 1 )
@@ -1691,252 +1693,252 @@ yyreduce:
                }
                (yyval.nodeData) = n;
             }
-#line 1695 "gram.c"
+#line 1697 "gram.c"
     break;
 
   case 34: /* word_rep: indent_open word_rep indent_flex_end  */
-#line 224 "gram.y"
+#line 226 "gram.y"
             {
                (yyval.nodeData) = (yyvsp[-1].nodeData);
             }
-#line 1703 "gram.c"
+#line 1705 "gram.c"
     break;
 
   case 40: /* implicit_seq: indent_open top_imp_seq indent_end  */
-#line 244 "gram.y"
+#line 246 "gram.y"
                 {
                     (yyval.nodeData) = (yyvsp[-1].nodeData);
                 }
-#line 1711 "gram.c"
+#line 1713 "gram.c"
     break;
 
   case 41: /* implicit_seq: indent_open in_implicit_seq indent_end  */
-#line 248 "gram.y"
+#line 250 "gram.y"
                 {
                     (yyval.nodeData) = (yyvsp[-1].nodeData);
                 }
-#line 1719 "gram.c"
+#line 1721 "gram.c"
     break;
 
   case 42: /* basic_seq: '-' atom_or_empty  */
-#line 254 "gram.y"
+#line 256 "gram.y"
                 {
                     (yyval.nodeId) = syck_hdlr_add_node( (SyckParser *)parser, (yyvsp[0].nodeData) );
                 }
-#line 1727 "gram.c"
+#line 1729 "gram.c"
     break;
 
   case 43: /* top_imp_seq: YAML_TRANSFER indent_sep in_implicit_seq  */
-#line 260 "gram.y"
+#line 262 "gram.y"
                 {
                     syck_add_transfer( (yyvsp[-2].name), (yyvsp[0].nodeData), ((SyckParser *)parser)->taguri_expansion );
                     (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1736 "gram.c"
+#line 1738 "gram.c"
     break;
 
   case 44: /* top_imp_seq: YAML_TRANSFER top_imp_seq  */
-#line 265 "gram.y"
+#line 267 "gram.y"
                 {
                     syck_add_transfer( (yyvsp[-1].name), (yyvsp[0].nodeData), ((SyckParser *)parser)->taguri_expansion );
                     (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1745 "gram.c"
+#line 1747 "gram.c"
     break;
 
   case 45: /* top_imp_seq: YAML_TAGURI indent_sep in_implicit_seq  */
-#line 270 "gram.y"
+#line 272 "gram.y"
                 {
                     syck_add_transfer( (yyvsp[-2].name), (yyvsp[0].nodeData), 0 );
                     (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1754 "gram.c"
+#line 1756 "gram.c"
     break;
 
   case 46: /* top_imp_seq: YAML_TAGURI top_imp_seq  */
-#line 275 "gram.y"
+#line 277 "gram.y"
                 {
                     syck_add_transfer( (yyvsp[-1].name), (yyvsp[0].nodeData), 0 );
                     (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1763 "gram.c"
+#line 1765 "gram.c"
     break;
 
   case 47: /* top_imp_seq: YAML_ANCHOR indent_sep in_implicit_seq  */
-#line 280 "gram.y"
+#line 282 "gram.y"
                 {
                     (yyval.nodeData) = syck_hdlr_add_anchor( (SyckParser *)parser, (yyvsp[-2].name), (yyvsp[0].nodeData) );
                 }
-#line 1771 "gram.c"
+#line 1773 "gram.c"
     break;
 
   case 48: /* top_imp_seq: YAML_ANCHOR top_imp_seq  */
-#line 284 "gram.y"
+#line 286 "gram.y"
                 {
                     (yyval.nodeData) = syck_hdlr_add_anchor( (SyckParser *)parser, (yyvsp[-1].name), (yyvsp[0].nodeData) );
                 }
-#line 1779 "gram.c"
+#line 1781 "gram.c"
     break;
 
   case 49: /* in_implicit_seq: basic_seq  */
-#line 290 "gram.y"
+#line 292 "gram.y"
                 {
                     (yyval.nodeData) = syck_new_seq( (yyvsp[0].nodeId) );
                 }
-#line 1787 "gram.c"
+#line 1789 "gram.c"
     break;
 
   case 50: /* in_implicit_seq: in_implicit_seq indent_sep basic_seq  */
-#line 294 "gram.y"
+#line 296 "gram.y"
                 {
                     syck_seq_add( (yyvsp[-2].nodeData), (yyvsp[0].nodeId) );
                     (yyval.nodeData) = (yyvsp[-2].nodeData);
 		}
-#line 1796 "gram.c"
+#line 1798 "gram.c"
     break;
 
   case 51: /* in_implicit_seq: in_implicit_seq indent_sep  */
-#line 299 "gram.y"
+#line 301 "gram.y"
                 {
                     (yyval.nodeData) = (yyvsp[-1].nodeData);
 		}
-#line 1804 "gram.c"
+#line 1806 "gram.c"
     break;
 
   case 52: /* inline_seq: '[' in_inline_seq ']'  */
-#line 308 "gram.y"
+#line 310 "gram.y"
                 {
                     (yyval.nodeData) = (yyvsp[-1].nodeData);
                     (yyval.nodeData)->data.list->style = seq_inline;
                 }
-#line 1813 "gram.c"
+#line 1815 "gram.c"
     break;
 
   case 53: /* inline_seq: '[' in_inline_seq ',' ']'  */
-#line 313 "gram.y"
+#line 315 "gram.y"
                 {
                     (yyval.nodeData) = (yyvsp[-2].nodeData);
                     (yyval.nodeData)->data.list->style = seq_inline;
                 }
-#line 1822 "gram.c"
+#line 1824 "gram.c"
     break;
 
   case 54: /* inline_seq: '[' ']'  */
-#line 318 "gram.y"
+#line 320 "gram.y"
                 {
                     (yyval.nodeData) = syck_alloc_seq();
                     (yyval.nodeData)->data.list->style = seq_inline;
                 }
-#line 1831 "gram.c"
+#line 1833 "gram.c"
     break;
 
   case 55: /* in_inline_seq: inline_seq_atom  */
-#line 325 "gram.y"
+#line 327 "gram.y"
                 {
                     (yyval.nodeData) = syck_new_seq( syck_hdlr_add_node( (SyckParser *)parser, (yyvsp[0].nodeData) ) );
                 }
-#line 1839 "gram.c"
+#line 1841 "gram.c"
     break;
 
   case 56: /* in_inline_seq: in_inline_seq ',' inline_seq_atom  */
-#line 329 "gram.y"
+#line 331 "gram.y"
                 {
                     syck_seq_add( (yyvsp[-2].nodeData), syck_hdlr_add_node( (SyckParser *)parser, (yyvsp[0].nodeData) ) );
                     (yyval.nodeData) = (yyvsp[-2].nodeData);
 		}
-#line 1848 "gram.c"
+#line 1850 "gram.c"
     break;
 
   case 59: /* implicit_map: indent_open top_imp_map indent_end  */
-#line 343 "gram.y"
+#line 345 "gram.y"
                 {
                     apply_seq_in_map( (SyckParser *)parser, (yyvsp[-1].nodeData) );
                     (yyval.nodeData) = (yyvsp[-1].nodeData);
                 }
-#line 1857 "gram.c"
+#line 1859 "gram.c"
     break;
 
   case 60: /* implicit_map: indent_open in_implicit_map indent_end  */
-#line 348 "gram.y"
+#line 350 "gram.y"
                 {
                     apply_seq_in_map( (SyckParser *)parser, (yyvsp[-1].nodeData) );
                     (yyval.nodeData) = (yyvsp[-1].nodeData);
                 }
-#line 1866 "gram.c"
+#line 1868 "gram.c"
     break;
 
   case 61: /* top_imp_map: YAML_TRANSFER indent_sep in_implicit_map  */
-#line 355 "gram.y"
+#line 357 "gram.y"
                 {
                     syck_add_transfer( (yyvsp[-2].name), (yyvsp[0].nodeData), ((SyckParser *)parser)->taguri_expansion );
                     (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1875 "gram.c"
+#line 1877 "gram.c"
     break;
 
   case 62: /* top_imp_map: YAML_TRANSFER top_imp_map  */
-#line 360 "gram.y"
+#line 362 "gram.y"
                 {
                     syck_add_transfer( (yyvsp[-1].name), (yyvsp[0].nodeData), ((SyckParser *)parser)->taguri_expansion );
                     (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1884 "gram.c"
+#line 1886 "gram.c"
     break;
 
   case 63: /* top_imp_map: YAML_TAGURI indent_sep in_implicit_map  */
-#line 365 "gram.y"
+#line 367 "gram.y"
                 {
                     syck_add_transfer( (yyvsp[-2].name), (yyvsp[0].nodeData), 0 );
                     (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1893 "gram.c"
+#line 1895 "gram.c"
     break;
 
   case 64: /* top_imp_map: YAML_TAGURI top_imp_map  */
-#line 370 "gram.y"
+#line 372 "gram.y"
                 {
                     syck_add_transfer( (yyvsp[-1].name), (yyvsp[0].nodeData), 0 );
                     (yyval.nodeData) = (yyvsp[0].nodeData);
                 }
-#line 1902 "gram.c"
+#line 1904 "gram.c"
     break;
 
   case 65: /* top_imp_map: YAML_ANCHOR indent_sep in_implicit_map  */
-#line 375 "gram.y"
+#line 377 "gram.y"
                 {
                     (yyval.nodeData) = syck_hdlr_add_anchor( (SyckParser *)parser, (yyvsp[-2].name), (yyvsp[0].nodeData) );
                 }
-#line 1910 "gram.c"
+#line 1912 "gram.c"
     break;
 
   case 66: /* top_imp_map: YAML_ANCHOR top_imp_map  */
-#line 379 "gram.y"
+#line 381 "gram.y"
                 {
                     (yyval.nodeData) = syck_hdlr_add_anchor( (SyckParser *)parser, (yyvsp[-1].name), (yyvsp[0].nodeData) );
                 }
-#line 1918 "gram.c"
+#line 1920 "gram.c"
     break;
 
   case 68: /* complex_key: '?' atoms indent_sep  */
-#line 386 "gram.y"
+#line 388 "gram.y"
                 {
                     (yyval.nodeData) = (yyvsp[-1].nodeData);
                 }
-#line 1926 "gram.c"
+#line 1928 "gram.c"
     break;
 
   case 70: /* complex_mapping: complex_key ':' complex_value  */
-#line 402 "gram.y"
+#line 404 "gram.y"
                 {
                     (yyval.nodeData) = syck_new_map(
                         syck_hdlr_add_node( (SyckParser *)parser, (yyvsp[-2].nodeData) ),
                         syck_hdlr_add_node( (SyckParser *)parser, (yyvsp[0].nodeData) ) );
                 }
-#line 1936 "gram.c"
+#line 1938 "gram.c"
     break;
 
   case 72: /* in_implicit_map: in_implicit_map indent_sep basic_seq  */
-#line 420 "gram.y"
+#line 422 "gram.y"
                 {
                     if ( (yyvsp[-2].nodeData)->shortcut == NULL )
                     {
@@ -1948,11 +1950,11 @@ yyreduce:
                     }
                     (yyval.nodeData) = (yyvsp[-2].nodeData);
                 }
-#line 1952 "gram.c"
+#line 1954 "gram.c"
     break;
 
   case 73: /* in_implicit_map: in_implicit_map indent_sep complex_mapping  */
-#line 432 "gram.y"
+#line 434 "gram.y"
                 {
                     apply_seq_in_map( (SyckParser *)parser, (yyvsp[-2].nodeData) );
                     syck_map_update( (yyvsp[-2].nodeData), (yyvsp[0].nodeData) );
@@ -1960,78 +1962,78 @@ yyreduce:
                     (yyvsp[0].nodeData) = NULL;
                     (yyval.nodeData) = (yyvsp[-2].nodeData);
                 }
-#line 1964 "gram.c"
+#line 1966 "gram.c"
     break;
 
   case 74: /* in_implicit_map: in_implicit_map indent_sep  */
-#line 440 "gram.y"
+#line 442 "gram.y"
                 {
                     (yyval.nodeData) = (yyvsp[-1].nodeData);
                 }
-#line 1972 "gram.c"
+#line 1974 "gram.c"
     break;
 
   case 75: /* basic_mapping: atoms ':' atom_or_empty  */
-#line 449 "gram.y"
+#line 451 "gram.y"
                 {
                     (yyval.nodeData) = syck_new_map(
                         syck_hdlr_add_node( (SyckParser *)parser, (yyvsp[-2].nodeData) ),
                         syck_hdlr_add_node( (SyckParser *)parser, (yyvsp[0].nodeData) ) );
                 }
-#line 1982 "gram.c"
+#line 1984 "gram.c"
     break;
 
   case 76: /* inline_map: '{' in_inline_map '}'  */
-#line 457 "gram.y"
+#line 459 "gram.y"
                 {
                     (yyval.nodeData) = (yyvsp[-1].nodeData);
                     (yyval.nodeData)->data.pairs->style = map_inline;
                 }
-#line 1991 "gram.c"
+#line 1993 "gram.c"
     break;
 
   case 77: /* inline_map: '{' in_inline_map ',' '}'  */
-#line 462 "gram.y"
+#line 464 "gram.y"
                 {
                     (yyval.nodeData) = (yyvsp[-2].nodeData);
                     (yyval.nodeData)->data.pairs->style = map_inline;
                 }
-#line 2000 "gram.c"
+#line 2002 "gram.c"
     break;
 
   case 78: /* inline_map: '{' '}'  */
-#line 467 "gram.y"
+#line 469 "gram.y"
                 {
                     (yyval.nodeData) = syck_alloc_map();
                     (yyval.nodeData)->data.pairs->style = map_inline;
                 }
-#line 2009 "gram.c"
+#line 2011 "gram.c"
     break;
 
   case 80: /* in_inline_map: in_inline_map ',' inline_map_atom  */
-#line 475 "gram.y"
+#line 477 "gram.y"
                 {
                     syck_map_update( (yyvsp[-2].nodeData), (yyvsp[0].nodeData) );
                     syck_free_node( &(yyvsp[0].nodeData) );
                     (yyvsp[0].nodeData) = NULL;
                     (yyval.nodeData) = (yyvsp[-2].nodeData);
 		}
-#line 2020 "gram.c"
+#line 2022 "gram.c"
     break;
 
   case 81: /* inline_map_atom: atoms  */
-#line 484 "gram.y"
+#line 486 "gram.y"
                 {
                     NULL_NODE( parser, n );
                     (yyval.nodeData) = syck_new_map(
                         syck_hdlr_add_node( (SyckParser *)parser, (yyvsp[0].nodeData) ),
                         syck_hdlr_add_node( (SyckParser *)parser, n ) );
                 }
-#line 2031 "gram.c"
+#line 2033 "gram.c"
     break;
 
 
-#line 2035 "gram.c"
+#line 2037 "gram.c"
 
       default: break;
     }
@@ -2224,7 +2226,7 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 493 "gram.y"
+#line 495 "gram.y"
 
 
 void

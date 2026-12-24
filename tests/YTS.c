@@ -718,7 +718,7 @@ static void YtsSpecificationExamples_2_16(CuTest *tc) {
 static void YtsSpecificationExamples_2_17_todo(CuTest *tc) {
   TestNode map[] = {
       {T_STR, 0, "unicode", NULL, 0},
-      {T_STR, 0, "Sosa did fine.\\u263A", NULL, 0},
+      {T_STR, 0, "Sosa did fine.\xE2\x98\xBA", NULL, 0},
 #ifdef DEBUG_QUOTE
       {T_STR, 0, "control", NULL, 0},
       {T_STR, 0, "\"\\b1998\\t1999\\t2000\\n\"", NULL, 0},
@@ -2287,6 +2287,22 @@ static void YtsSpecificationExamples_6_12(CuTest *tc) {
 }
 #endif
 
+/* The tags of YAML 1.0: "!str" is the yaml.org type, with domains and prefixes */
+#define YAML10_TEST(name) \
+  static void name##_10(CuTest *tc) { \
+    CuSetDefaultVersion(1, 0); \
+    name(tc); \
+    CuSetDefaultVersion(SYCK_YAML_MAJOR, SYCK_YAML_MINOR); \
+  }
+YAML10_TEST(YtsSpecificationExamples_2_24_old)
+YAML10_TEST(YtsSpecificationExamples_2_26_old)
+YAML10_TEST(YtsSpecificationExamples_2_27_old)
+YAML10_TEST(YtsSpecificationExamples_35)
+YAML10_TEST(YtsSpecificationExamples_37)
+YAML10_TEST(YtsSpecificationExamples_38)
+YAML10_TEST(YtsSpecificationExamples_39)
+YAML10_TEST(YtsSpecificationExamples_40)
+
 static CuSuite *SyckGetSuite(void) {
   CuSuite *suite = CuSuiteNew();
   SUITE_ADD_TEST(suite, YtsFoldedScalars_7);
@@ -2320,12 +2336,12 @@ static CuSuite *SyckGetSuite(void) {
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_21);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_22);
   // SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_23_old);
-  SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_24_old);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_24_old_10);
 #ifdef DEBUG_SET
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_25_old); // does not poarse yet
 #endif
-  SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_26_old);
-  SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_27_old);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_26_old_10);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_27_old_10);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_2_28);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_5_1);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_5_2);
@@ -2336,12 +2352,12 @@ static CuSuite *SyckGetSuite(void) {
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_32);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_33);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_34);
-  SUITE_ADD_TEST(suite, YtsSpecificationExamples_35);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_35_10);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_36);
-  SUITE_ADD_TEST(suite, YtsSpecificationExamples_37);
-  SUITE_ADD_TEST(suite, YtsSpecificationExamples_38);
-  SUITE_ADD_TEST(suite, YtsSpecificationExamples_39);
-  SUITE_ADD_TEST(suite, YtsSpecificationExamples_40);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_37_10);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_38_10);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_39_10);
+  SUITE_ADD_TEST(suite, YtsSpecificationExamples_40_10);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_42);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_43);
   SUITE_ADD_TEST(suite, YtsSpecificationExamples_47);

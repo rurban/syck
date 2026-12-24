@@ -267,6 +267,61 @@ syck_st_free( SyckParser *p )
         st_free_table( p->dead_nodes );
         p->dead_nodes = NULL;
     }
+
+    /* the %TAG directives are only valid for their document */
+    if ( p->tag_directives != NULL )
+    {
+        int i;
+        for ( i = 0; i < p->tag_directives_count * 2; i++ )
+        {
+            S_FREE( p->tag_directives[i] );
+        }
+        S_FREE( p->tag_directives );
+        p->tag_directives_count = 0;
+    }
+}
+
+/* The YAML version of the document: of its directive, or the default */
+int
+syck_parser_version_ge( const SyckParser *p, int major, int minor )
+{
+    const int has = p->version_major || p->version_minor;
+    const int ma = has ? p->version_major : p->default_major;
+    const int mi = has ? p->version_minor : p->default_minor;
+    return ma > major || ( ma == major && mi >= minor );
+}
+
+/* The prefix of a %TAG handle as "!", "!!" or "!name!", or NULL */
+const char *
+syck_parser_tag_prefix( const SyckParser *p, const char *handle, long hlen )
+{
+    int i;
+    for ( i = 0; i < p->tag_directives_count; i++ )
+    {
+        const char *h = p->tag_directives[i * 2];
+        if ( (long)strlen( h ) == hlen && strncmp( h, handle, hlen ) == 0 )
+        {
+            return p->tag_directives[i * 2 + 1];
+        }
+    }
+    return NULL;
+}
+
+/* A %TAG directive. Returns 0 if the handle is already defined */
+int
+syck_parser_add_tag_directive( SyckParser *p, const char *handle, long hlen,
+                               const char *prefix, long plen )
+{
+    const int n = p->tag_directives_count;
+    if ( syck_parser_tag_prefix( p, handle, hlen ) != NULL )
+    {
+        return 0;
+    }
+    S_REALLOC_N( p->tag_directives, char *, ( n + 1 ) * 2 );
+    p->tag_directives[n * 2] = syck_strndup( handle, hlen );
+    p->tag_directives[n * 2 + 1] = syck_strndup( prefix, plen );
+    p->tag_directives_count = n + 1;
+    return 1;
 }
 
 void

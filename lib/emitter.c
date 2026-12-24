@@ -1403,6 +1403,16 @@ end_emit:
     }
 }
 
+/* The YAML version to emit: of the %YAML directive, or the default */
+static int
+emitter_version_ge( const SyckEmitter *e, int major, int minor )
+{
+    const int has = e->version_major || e->version_minor;
+    const int ma = has ? e->version_major : e->default_major;
+    const int mi = has ? e->version_minor : e->default_minor;
+    return ma > major || ( ma == major && mi >= minor );
+}
+
 /*
  * Determine what tag needs to be written, based on the taguri of the node
  * and the implicit tag which would be assigned to this node.  If a tag is
@@ -1418,6 +1428,24 @@ void syck_emit_tag( SyckEmitter *e, const char *tag, const char *ignore )
     /* implicit */
     if ( strlen( tag ) == 0 ) {
         syck_emitter_write( e, "! ", 2 );
+
+    /* Since YAML 1.1 "!!" is the yaml.org type, "!" a local one, and other
+       domains are verbatim */
+    } else if ( emitter_version_ge( e, 1, 1 ) &&
+                ( strncmp( tag, "tag:", 4 ) == 0 || strncmp( tag, "x-private:", 10 ) == 0 ) ) {
+        static const char yaml_prefix[] = "tag:" YAML_DOMAIN ":";
+        if ( strncmp( tag, yaml_prefix, sizeof(yaml_prefix) - 1 ) == 0 ) {
+            syck_emitter_write( e, "!!", 2 );
+            syck_emitter_write( e, tag + sizeof(yaml_prefix) - 1, strlen( tag ) - ( sizeof(yaml_prefix) - 1 ) );
+        } else if ( *tag == 'x' ) {
+            syck_emitter_write( e, "!", 1 );
+            syck_emitter_write( e, tag + 10, strlen( tag ) - 10 );
+        } else {
+            syck_emitter_write( e, "!<", 2 );
+            syck_emitter_write( e, tag, strlen( tag ) );
+            syck_emitter_write( e, ">", 1 );
+        }
+        syck_emitter_write( e, " ", 1 );
 
     /* global types */
     } else if ( strncmp( tag, "tag:", 4 ) == 0 ) {

@@ -251,6 +251,79 @@
     }
 
 /*
+ * The indentation, which the next lines of a quoted scalar must exceed.
+ * From its opening quote.
+ */
+#define GET_QUOTE_INDENT(indt_len) \
+    { \
+        YYCURSOR--; \
+        GET_TRUE_YAML_INDENT(indt_len); \
+        YYCURSOR++; \
+        /* none at the top */ \
+        if ( parser->lvl_idx == 2 && CURRENT_LEVEL()->status == syck_lvl_doc ) \
+        { \
+            indt_len = -1; \
+        } \
+    }
+
+/*
+ * Line folding in flow scalars: the white space around the line breaks is
+ * dropped, a single break is a space, more breaks are one newline less.
+ * Sets nl to the number of breaks and ind to the indentation of the last line.
+ */
+#define FOLD_LINES( nl, ind ) \
+    { \
+        char *fp; \
+        char *fold_last = YYCURSOR; \
+        nl = 0; \
+        for ( fp = YYTOKEN; fp < YYCURSOR; fp++ ) \
+        { \
+            int fl = newline_len( fp ); \
+            if ( fl ) \
+            { \
+                NEWLINE( fp ); \
+                nl++; \
+                fp += fl - 1; \
+                fold_last = fp + 1; \
+            } \
+        } \
+        ind = 0; \
+        while ( fold_last + ind < YYCURSOR && fold_last[ind] == ' ' ) ind++; \
+        if ( *YYCURSOR == '\0' ) ind = -1; \
+    }
+
+#define FOLD_CAT( nl ) \
+    if ( nl <= 1 ) \
+    { \
+        QUOTECAT(qstr, qcapa, qidx, ' '); \
+    } \
+    else \
+    { \
+        int fi; \
+        for ( fi = 0; fi < nl - 1; fi++ ) \
+        { \
+            QUOTECAT(qstr, qcapa, qidx, '\n'); \
+        } \
+    }
+
+/* A document marker at the start of a line */
+#define IS_DOC_MARKER( ptr ) \
+    ( ( strncmp( ptr, "---", 3 ) == 0 || strncmp( ptr, "...", 3 ) == 0 ) && \
+      ( (ptr)[3] == ' ' || (ptr)[3] == '\t' || (ptr)[3] == '\0' || is_newline( (ptr) + 3 ) ) )
+
+/* A quoted scalar is a syntax error */
+#define QUOTE_INVALID() \
+    { \
+        SyckLevel *qlvl = CURRENT_LEVEL(); \
+        if ( qlvl->status == syck_lvl_str ) \
+        { \
+            POP_LEVEL(); \
+        } \
+        S_FREE( qstr ); \
+        return YAML_INVALID; \
+    }
+
+/*
  * Accessory funcs later in this file.
  */
 int syckwrap(void);
@@ -272,6 +345,139 @@ static int
 is_newline( char *ptr )
 {
     return newline_len( ptr );
+}
+
+/* The YAML version of the document: with a directive, or the default */
+#define version_ge  syck_parser_version_ge
+
+/*
+ * The tag of YAML 1.1 and later as URI: "!!name" is the yaml.org type,
+ * "!name" a local one, "!handle!name" is expanded by its %TAG directive, and
+ * "!<uri>" is taken verbatim. NULL if it is invalid.
+ */
+static char *
+resolve_tag( const SyckParser *parser, const char *raw, long len, int secondary )
+{
+    static const char yaml_prefix[] = "tag:" YAML_DOMAIN ":";
+    static const char local_prefix[] = "x-private:";
+    const char *prefix, *suffix = raw, *bang;
+    long slen = len, plen, i, o;
+    char *uri;
+
+    if ( !secondary && len > 0 && raw[0] == '<' )
+    {
+        if ( len < 3 || raw[len - 1] != '>' )
+        {
+            return NULL;
+        }
+        prefix = "";
+        suffix = raw + 1;
+        slen = len - 2;
+    }
+    else if ( secondary )
+    {
+        prefix = syck_parser_tag_prefix( parser, "!!", 2 );
+        if ( prefix == NULL ) prefix = yaml_prefix;
+    }
+    else if ( ( bang = memchr( raw, '!', len ) ) != NULL )
+    {
+        /* a named handle needs its directive */
+        char *handle = S_ALLOC_N( char, ( bang - raw ) + 3 );
+        handle[0] = '!';
+        S_MEMCPY( handle + 1, raw, char, bang - raw + 1 );
+        prefix = syck_parser_tag_prefix( parser, handle, ( bang - raw ) + 2 );
+        S_FREE( handle );
+        if ( prefix == NULL )
+        {
+            return NULL;
+        }
+        suffix = bang + 1;
+        slen = len - ( suffix - raw );
+    }
+    else
+    {
+        prefix = syck_parser_tag_prefix( parser, "!", 1 );
+        if ( prefix == NULL ) prefix = "!";
+    }
+
+    /* the flow indicators need to be escaped */
+    if ( *prefix != '\0' || raw[0] != '<' )
+    {
+        for ( i = 0; i < slen; i++ )
+        {
+            if ( strchr( ",[]{}", suffix[i] ) != NULL )
+            {
+                return NULL;
+            }
+        }
+    }
+    plen = strlen( prefix );
+    uri = S_ALLOC_N( char, plen + slen + sizeof(local_prefix) );
+    o = 0;
+    /* a local tag */
+    if ( *prefix == '!' || ( *prefix == '\0' && slen > 0 && *suffix == '!' ) )
+    {
+        S_MEMCPY( uri, local_prefix, char, sizeof(local_prefix) - 1 );
+        o = sizeof(local_prefix) - 1;
+        if ( *prefix == '!' )
+        {
+            prefix++;
+            plen--;
+        }
+        else
+        {
+            suffix++;
+            slen--;
+        }
+    }
+    S_MEMCPY( uri + o, prefix, char, plen );
+    o += plen;
+    /* with the %-escapes of the suffix */
+    for ( i = 0; i < slen; i++ )
+    {
+        if ( suffix[i] == '%' && i + 2 < slen &&
+             isxdigit( (unsigned char)suffix[i + 1] ) && isxdigit( (unsigned char)suffix[i + 2] ) )
+        {
+            char hex[3] = { suffix[i + 1], suffix[i + 2], '\0' };
+            uri[o++] = (char)strtol( hex, NULL, 16 );
+            i += 2;
+        }
+        else
+        {
+            uri[o++] = suffix[i];
+        }
+    }
+    uri[o] = '\0';
+    return uri;
+}
+
+/* The code point as UTF-8 into buf, returns its length */
+static int
+utf8_encode( unsigned long cp, char *buf )
+{
+    if ( cp < 0x80 )
+    {
+        buf[0] = (char)cp;
+        return 1;
+    }
+    if ( cp < 0x800 )
+    {
+        buf[0] = (char)( 0xC0 | ( cp >> 6 ) );
+        buf[1] = (char)( 0x80 | ( cp & 0x3F ) );
+        return 2;
+    }
+    if ( cp < 0x10000 )
+    {
+        buf[0] = (char)( 0xE0 | ( cp >> 12 ) );
+        buf[1] = (char)( 0x80 | ( ( cp >> 6 ) & 0x3F ) );
+        buf[2] = (char)( 0x80 | ( cp & 0x3F ) );
+        return 3;
+    }
+    buf[0] = (char)( 0xF0 | ( ( cp >> 18 ) & 0x07 ) );
+    buf[1] = (char)( 0x80 | ( ( cp >> 12 ) & 0x3F ) );
+    buf[2] = (char)( 0x80 | ( ( cp >> 6 ) & 0x3F ) );
+    buf[3] = (char)( 0x80 | ( cp & 0x3F ) );
+    return 4;
 }
 
 static char
@@ -372,6 +578,9 @@ DIR = "%" YWORDP+ ":" YWORDP+ ;
 YBLOCK = [>|] [-+0-9]* ENDSPC ;
 HEX = [0-9A-Fa-f] ;
 ESCSEQ = ["\\abefnrtv0] ;
+QFOLD = SPCTAB* LF ( SPCTAB* LF )* SPCTAB* ;
+ANCHORC = [^ \t\r\n\000,\[\]{}] ;
+DIRLINE = "%" [A-Za-z] [^\r\n\000]* ;
 VERSION_DIR = "%YAML " [0-1] "." [0-9] ENDSPC ;
 
 */
@@ -430,6 +639,62 @@ NULL                {   SyckLevel *lvl = CURRENT_LEVEL();
                         ENSURE_YAML_IEND(lvl, -1);
                         YYPOS(0);
                         return 0;
+                    }
+
+DIRLINE             {   SyckLevel *lvl = CURRENT_LEVEL();
+                        const long len = YYCURSOR - YYTOKEN;
+                        int version = 0;
+                        /* only before a document */
+                        if ( lvl->status != syck_lvl_header )
+                        {
+                            YYPOS(0);
+                            goto Document;
+                        }
+                        if ( len >= 9 && strncmp( YYTOKEN, "%YAML ", 6 ) == 0 &&
+                             isdigit( (unsigned char)YYTOKEN[6] ) && YYTOKEN[7] == '.' &&
+                             isdigit( (unsigned char)YYTOKEN[8] ) &&
+                             ( len == 9 || YYTOKEN[9] == ' ' || YYTOKEN[9] == '\t' ) )
+                        {
+                            /* nothing but a comment may follow */
+                            const char *rest = YYTOKEN + 9;
+                            while ( rest < YYCURSOR && ( *rest == ' ' || *rest == '\t' ) ) rest++;
+                            if ( rest < YYCURSOR && *rest != '#' )
+                            {
+                                return YAML_INVALID;
+                            }
+                            sycklval->name = syck_strndup( YYTOKEN + 6, 3 );
+                            SET_VERSION( YYTOKEN );
+                            version = 1;
+                        }
+                        else if ( len > 5 && strncmp( YYTOKEN, "%TAG ", 5 ) == 0 )
+                        {
+                            /* %TAG !handle! prefix */
+                            const char *handle = YYTOKEN + 5, *hend, *prefix, *pend;
+                            while ( *handle == ' ' || *handle == '\t' ) handle++;
+                            hend = handle;
+                            while ( hend < YYCURSOR && *hend != ' ' && *hend != '\t' ) hend++;
+                            prefix = hend;
+                            while ( prefix < YYCURSOR && ( *prefix == ' ' || *prefix == '\t' ) ) prefix++;
+                            pend = prefix;
+                            while ( pend < YYCURSOR && *pend != ' ' && *pend != '\t' ) pend++;
+                            if ( hend == handle || *handle != '!' || hend[-1] != '!' || pend == prefix ||
+                                 !syck_parser_add_tag_directive( parser, handle, hend - handle,
+                                                                 prefix, pend - prefix ) )
+                            {
+                                return YAML_INVALID;
+                            }
+                        }
+                        /* other directives are reserved, and ignored */
+                        if ( is_newline( YYCURSOR ) )
+                        {
+                            NEWLINE( YYCURSOR );
+                            YYCURSOR = YYLINEPTR;
+                        }
+                        if ( version )
+                        {
+                            return YAML_VERSION_DIR;
+                        }
+                        goto Header;
                     }
 
 VERSION_DIR         {   sycklval->name = syck_strndup( YYTOKEN + 6, YYCURSOR - YYTOKEN - 7);
@@ -619,7 +884,21 @@ CDELIMS             {   POP_LEVEL();
                         return YYTOKEN[0];
                     }
 
-"&" YWORDC+         {   sycklval->name = syck_strndup( YYTOKEN + 1, YYCURSOR - YYTOKEN - 1 );
+"&" ANCHORC+        {   /* Before YAML 1.2 only words */
+                        if ( !version_ge( parser, 1, 2 ) )
+                        {
+                            char *w = YYTOKEN + 1;
+                            while ( w < YYCURSOR && ( isalnum( (unsigned char)*w ) || *w == '_' || *w == '-' ) ) w++;
+                            if ( w == YYTOKEN + 1 )
+                            {
+                                YYCURSOR = YYTOKEN + 1;
+                                ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                                lvl->anctag = 0;
+                                goto Plain;
+                            }
+                            YYCURSOR = w;
+                        }
+                        sycklval->name = syck_strndup( YYTOKEN + 1, YYCURSOR - YYTOKEN - 1 );
                         DPRINTF ((stderr, "DEBUG Anchor '%s' %p\n", sycklval->name, sycklval->name));
 
                         /*
@@ -631,8 +910,19 @@ CDELIMS             {   POP_LEVEL();
                         return YAML_ANCHOR;
                     }
 
-"*" YWORDC+         {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+"*" ANCHORC+        {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl->anctag = 0;
+                        if ( !version_ge( parser, 1, 2 ) )
+                        {
+                            char *w = YYTOKEN + 1;
+                            while ( w < YYCURSOR && ( isalnum( (unsigned char)*w ) || *w == '_' || *w == '-' ) ) w++;
+                            if ( w == YYTOKEN + 1 )
+                            {
+                                YYCURSOR = YYTOKEN + 1;
+                                goto Plain;
+                            }
+                            YYCURSOR = w;
+                        }
                         sycklval->name = syck_strndup( YYTOKEN + 1, YYCURSOR - YYTOKEN - 1 );
                         DPRINTF ((stderr, "DEBUG Alias '%s'\n", sycklval->name));
                         return YAML_ALIAS;
@@ -740,38 +1030,21 @@ Plain3:
 
 /*!re2c
 
-YINDENT             {   int indt_len;
-                        char *tok = YYTOKEN;
-                        GOBBLE_UP_YAML_INDENT( indt_len, tok );
-                        nl_count = 0;
+QFOLD               {   int indt_len;
+                        FOLD_LINES( nl_count, indt_len );
 
                         if ( indt_len <= parentIndent )
                         {
+                            nl_count = 0;
                             RETURN_IMPLICIT();
                         }
-
-                        while ( YYTOKEN < YYCURSOR )
+                        /* a comment ends it too */
+                        if ( *YYCURSOR == '#' )
                         {
-                            int nl_len = newline_len( YYTOKEN++ );
-                            if ( nl_len )
-                            {
-                                nl_count++;
-                                YYTOKEN += nl_len - 1;
-                            }
+                            nl_count = 0;
+                            RETURN_IMPLICIT();
                         }
-                        if ( nl_count <= 1 )
-                        {
-                            QUOTECAT(qstr, qcapa, qidx, ' ');
-                        }
-                        else
-                        {
-                            int i;
-                            for ( i = 0; i < nl_count - 1; i++ )
-                            {
-                                QUOTECAT(qstr, qcapa, qidx, '\n');
-                            }
-                        }
-
+                        FOLD_CAT( nl_count );
                         goto Plain2;
                     }
 
@@ -850,50 +1123,35 @@ SingleQuote:
         int qidx = 0;
         int qcapa = 100;
         char *qstr = S_ALLOC_N( char, qcapa );
+        int parentIndent;
+        const int in_flow = ( CURRENT_LEVEL()->status == syck_lvl_iseq ||
+                              CURRENT_LEVEL()->status == syck_lvl_imap );
 
+        GET_QUOTE_INDENT(parentIndent);
         qstr[0] = '\0';
 SingleQuote2:
         YYTOKEN = YYCURSOR;
 
 /*!re2c
 
-YINDENT             {   int indt_len;
+QFOLD               {   int indt_len;
                         int nl_count = 0;
                         SyckLevel *lvl;
-                        GOBBLE_UP_YAML_INDENT( indt_len, YYTOKEN );
+                        FOLD_LINES( nl_count, indt_len );
                         lvl = CURRENT_LEVEL();
 
+                        /* no document markers, and indented as its parent */
+                        if ( ( indt_len == 0 && IS_DOC_MARKER( YYCURSOR ) ) ||
+                             ( !in_flow && indt_len >= 0 && indt_len <= parentIndent &&
+                               version_ge( parser, 1, 1 ) ) )
+                        {
+                            QUOTE_INVALID();
+                        }
                         if ( lvl->status != syck_lvl_str )
                         {
                             ADD_LEVEL( indt_len, syck_lvl_str );
                         }
-                        else if ( indt_len < lvl->spaces )
-                        {
-                            /* Error! */
-                        }
-
-                        while ( YYTOKEN < YYCURSOR )
-                        {
-                            int nl_len = newline_len( YYTOKEN++ );
-                            if ( nl_len )
-                            {
-                                nl_count++;
-                                YYTOKEN += nl_len - 1;
-                            }
-                        }
-                        if ( nl_count <= 1 )
-                        {
-                            QUOTECAT(qstr, qcapa, qidx, ' ');
-                        }
-                        else
-                        {
-                            int i;
-                            for ( i = 0; i < nl_count - 1; i++ )
-                            {
-                                QUOTECAT(qstr, qcapa, qidx, '\n');
-                            }
-                        }
-
+                        FOLD_CAT( nl_count );
                         goto SingleQuote2;
                     }
 
@@ -901,7 +1159,12 @@ YINDENT             {   int indt_len;
                         goto SingleQuote2;
                     }
 
-( "'" | NULL )      {   SyckLevel *lvl;
+NULL                {   /* not closed */
+                        YYCURSOR--;
+                        QUOTE_INVALID();
+                    }
+
+"'"                 {   SyckLevel *lvl;
                         SyckNode *n = syck_alloc_str();
                         lvl = CURRENT_LEVEL();
 
@@ -939,7 +1202,11 @@ DoubleQuote:
         int qidx = 0;
         int qcapa = 100;
         char *qstr = S_ALLOC_N( char, qcapa );
+        int parentIndent;
+        const int in_flow = ( CURRENT_LEVEL()->status == syck_lvl_iseq ||
+                              CURRENT_LEVEL()->status == syck_lvl_imap );
 
+        GET_QUOTE_INDENT(parentIndent);
         qstr[0] = '\0';
 DoubleQuote2:
         YYTOKEN = YYCURSOR;
@@ -947,52 +1214,83 @@ DoubleQuote2:
 
 /*!re2c
 
-YINDENT             {   int indt_len;
+QFOLD               {   int indt_len;
                         int nl_count = 0;
                         SyckLevel *lvl;
-                        GOBBLE_UP_YAML_INDENT( indt_len, YYTOKEN );
+                        FOLD_LINES( nl_count, indt_len );
                         lvl = CURRENT_LEVEL();
 
+                        /* no document markers, and indented as its parent */
+                        if ( ( indt_len == 0 && IS_DOC_MARKER( YYCURSOR ) ) ||
+                             ( !in_flow && indt_len >= 0 && indt_len <= parentIndent &&
+                               version_ge( parser, 1, 1 ) ) )
+                        {
+                            QUOTE_INVALID();
+                        }
                         if ( lvl->status != syck_lvl_str )
                         {
                             ADD_LEVEL( indt_len, syck_lvl_str );
                         }
-                        else if ( indt_len < lvl->spaces )
-                        {
-                            /* FIXME */
-                        }
-
                         if ( keep_nl == 1 )
                         {
-                            while ( YYTOKEN < YYCURSOR )
-                            {
-                                int nl_len = newline_len( YYTOKEN++ );
-                                if ( nl_len )
-                                {
-                                    nl_count++;
-                                    YYTOKEN += nl_len - 1;
-                                }
-                            }
-                            if ( nl_count <= 1 )
-                            {
-                                QUOTECAT(qstr, qcapa, qidx, ' ');
-                            }
-                            else
-                            {
-                                int i;
-                                for ( i = 0; i < nl_count - 1; i++ )
-                                {
-                                    QUOTECAT(qstr, qcapa, qidx, '\n');
-                                }
-                            }
+                            FOLD_CAT( nl_count );
                         }
-
                         keep_nl = 1;
                         goto DoubleQuote2;
                     }
 
 "\\" ESCSEQ         {   char ch = *( YYCURSOR - 1 );
                         QUOTECAT(qstr, qcapa, qidx, escape_seq( ch ));
+                        goto DoubleQuote2;
+                    }
+
+"\\" [/ \t]         {   /* YAML 1.0 kept the backslash of unknown escapes */
+                        if ( !version_ge( parser, 1, 1 ) )
+                        {
+                            QUOTECAT(qstr, qcapa, qidx, '\\');
+                        }
+                        QUOTECAT(qstr, qcapa, qidx, *( YYCURSOR - 1 ));
+                        goto DoubleQuote2;
+                    }
+
+"\\" [N_LP]         {   char buf[4];
+                        const char ch = *( YYCURSOR - 1 );
+                        const int len = utf8_encode( ch == 'N' ? 0x85 : ch == '_' ? 0xA0 :
+                                                     ch == 'L' ? 0x2028 : 0x2029, buf );
+                        if ( !version_ge( parser, 1, 1 ) )
+                        {
+                            QUOTECAT(qstr, qcapa, qidx, '\\');
+                            QUOTECAT(qstr, qcapa, qidx, ch);
+                            goto DoubleQuote2;
+                        }
+                        QUOTECATS(qstr, qcapa, qidx, buf, len);
+                        goto DoubleQuote2;
+                    }
+
+"\\u" HEX{4}        {   char buf[4];
+                        char hex[5] = { YYTOKEN[2], YYTOKEN[3], YYTOKEN[4], YYTOKEN[5], '\0' };
+                        const int len = utf8_encode( strtoul( hex, NULL, 16 ), buf );
+                        if ( !version_ge( parser, 1, 1 ) )
+                        {
+                            QUOTECATS(qstr, qcapa, qidx, YYTOKEN, YYCURSOR - YYTOKEN);
+                            goto DoubleQuote2;
+                        }
+                        QUOTECATS(qstr, qcapa, qidx, buf, len);
+                        goto DoubleQuote2;
+                    }
+
+"\\U" HEX{8}        {   char buf[4];
+                        char hex[9];
+                        int len;
+                        if ( !version_ge( parser, 1, 1 ) )
+                        {
+                            QUOTECATS(qstr, qcapa, qidx, YYTOKEN, YYCURSOR - YYTOKEN);
+                            goto DoubleQuote2;
+                        }
+                        S_MEMCPY( hex, YYTOKEN + 2, char, 8 );
+                        hex[8] = '\0';
+                        len = utf8_encode( strtoul( hex, NULL, 16 ) & 0x1FFFFF, buf );
+                        QUOTECATS(qstr, qcapa, qidx, buf, len);
                         goto DoubleQuote2;
                     }
 
@@ -1005,12 +1303,37 @@ YINDENT             {   int indt_len;
                         goto DoubleQuote2;
                     }
 
-"\\" SPC* LF        {   keep_nl = 0;
+"\\" SPC* LF        {   /* the escaped line break is dropped */
+                        char *nl = YYTOKEN + 1;
+                        while ( *nl == ' ' ) nl++;
+                        if ( nl > YYTOKEN + 1 && version_ge( parser, 1, 1 ) )
+                        {
+                            /* an escaped space */
+                            QUOTECAT(qstr, qcapa, qidx, ' ');
+                            YYCURSOR = YYTOKEN + 2;
+                            goto DoubleQuote2;
+                        }
+                        keep_nl = 0;
+                        YYCURSOR = nl;
+                        goto DoubleQuote2;
+                    }
+
+"\\" ANY            {   /* no such escape */
+                        if ( version_ge( parser, 1, 1 ) )
+                        {
+                            QUOTE_INVALID();
+                        }
+                        QUOTECAT(qstr, qcapa, qidx, '\\');
                         YYCURSOR--;
                         goto DoubleQuote2;
                     }
 
-( "\"" | NULL )     {   SyckLevel *lvl;
+NULL                {   /* not closed */
+                        YYCURSOR--;
+                        QUOTE_INVALID();
+                    }
+
+"\""                {   SyckLevel *lvl;
                         SyckNode *n = syck_alloc_str();
                         lvl = CURRENT_LEVEL();
 
@@ -1045,6 +1368,11 @@ TransferMethod:
         int qidx = 0;
         int qcapa = 100;
         char *qstr = S_ALLOC_N( char, qcapa );
+        /* The tags of YAML 1.1 and later, as URI */
+        const int tm_uri = ( version_ge( parser, 1, 1 ) && parser->taguri_expansion == 1 );
+        const int tm_secondary = ( version_ge( parser, 1, 1 ) && YYTOKEN[1] == '!' );
+        const int tm_flow = ( CURRENT_LEVEL()->status == syck_lvl_iseq ||
+                              CURRENT_LEVEL()->status == syck_lvl_imap );
 
         qstr[0] = '\0';
 TransferMethod2:
@@ -1052,6 +1380,7 @@ TransferMethod2:
 
 /*!re2c
 ( ENDSPC | NULL )   {   SyckLevel *lvl;
+TransferEnd:
                         YYCURSOR = YYTOKTMP;
                         /* also a "!!" without a name */
                         if ( YYCURSOR == YYTOKEN + 1 || qidx == 0 )
@@ -1060,6 +1389,17 @@ TransferMethod2:
                             /* no name, but freed by the grammar */
                             sycklval->name = NULL;
                             return YAML_ITRANSFER;
+                        }
+                        if ( tm_uri )
+                        {
+                            sycklval->name = resolve_tag( parser, qstr, qidx, tm_secondary );
+                            free( qstr );
+                            if ( sycklval->name == NULL )
+                            {
+                                return YAML_INVALID;
+                            }
+                            DPRINTF ((stderr, "DEBUG Tag '%s'\n", sycklval->name));
+                            return YAML_TAGURI;
                         }
 
                         lvl = CURRENT_LEVEL();
@@ -1103,6 +1443,15 @@ TransferMethod2:
 
                         DPRINTF ((stderr, "DEBUG Transfer name '%s'\n", sycklval->name));
                         return YAML_TRANSFER;
+                    }
+
+[,\[\]{}]           {   /* the tag ends in a flow collection, but not a verbatim one */
+                        if ( tm_uri && tm_flow && !( qidx > 0 && qstr[0] == '<' && !tm_secondary ) )
+                        {
+                            goto TransferEnd;
+                        }
+                        QUOTECAT(qstr, qcapa, qidx, *(YYCURSOR - 1));
+                        goto TransferMethod2;
                     }
 
 /*

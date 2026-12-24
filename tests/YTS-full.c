@@ -78,9 +78,9 @@ static void yts_test_func(CuTest *tc) {
 
   snprintf(fn, sizeof(fn)-1, DATA_DIR "%s/error", dirname);
   if (!file_exists(fn)) {
+    /* without an out.yaml it must parse at least */
     snprintf(fn, sizeof(fn)-1, DATA_DIR "%s/out.yaml", dirname);
     outfh = fopen(fn, "r");
-    CuAssert(tc, "out.yaml not found", outfh != NULL);
   } else {
     should_fail = 1;
     strcat(tc->name, ". Does not parse");
@@ -96,13 +96,13 @@ static void yts_test_func(CuTest *tc) {
     S_FREE(yaml);
   }
   else {
+    int errors;
     cs = CuStringNew();
     ev = CuStringNew();
-    test_yaml_and_stream(cs, yaml, ev, should_fail);
-    S_FREE(yaml);
+    errors = test_yaml_and_stream(cs, yaml, ev, should_fail);
 
     if (outfh) {
-      int result = !compare_cs(tc, outfh, cs);
+      int result = !compare_out(tc, dirname, outfh, cs, yaml);
       CuStringFree(cs);
       fclose(outfh);
       CuAssert(tc, "out.yaml matches", result);
@@ -112,7 +112,7 @@ static void yts_test_func(CuTest *tc) {
       CuAssert(tc, "parse should fail", result);
     } else {
       CuStringFree(cs);
-      CuAssert(tc, "both error and out.yaml missing", 1);
+      CuAssert(tc, "does not parse", errors == 0);
     }
 
     //CuAssert(tc, "test.event matches", !compare_cs(tc, testfh, ev));
@@ -123,6 +123,7 @@ static void yts_test_func(CuTest *tc) {
       printf("TODO test.event does not match yet\n");
     fclose(testfh);
     CuStringFree(ev);
+    S_FREE(yaml);
   }
 }
 
@@ -160,7 +161,10 @@ static void addYTSDir(const char *prefix, struct dirent *dir, CuSuite *suite) {
     } else {
       fprintf(stderr, "no such dir %s\n", fn);
     }
+    /* only its subdirs are tests */
+    return;
   }
+  fclose(fh);
   off = sizeof(DATA_DIR)-1;
   snprintf(name, sizeof(name)-1, "%s/%s", prefix, dir->d_name);
   name[sizeof(name)-1] = '\0';

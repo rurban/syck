@@ -1072,6 +1072,15 @@ YINDENT             {   /* Isolate spaces */
                         }
                         else if ( indt_len >= 0 && IS_SEQ_ENTRY( YYCURSOR ) )
                         {
+                            /* also as explicit key: "?\n- a\n:\n- b" */
+                            if ( lvl->status == syck_lvl_seq && parser->lvl_idx > 1 &&
+                                 parser->last_token == YAML_IOPEN && ( lvl - 1 )->ncount == 1 &&
+                                 indt_len == ( lvl - 1 )->spaces )
+                            {
+                                lvl->spaces = indt_len;
+                                lvl->status = syck_lvl_seqx;
+                                goto Document;
+                            }
                             if ( lvl->status == syck_lvl_map && indt_len == lvl->spaces &&
                                  ( parser->last_token == ':' || IS_PROPERTY( parser->last_token ) ) )
                             {
@@ -1188,9 +1197,30 @@ CDELIMS             {   const int lines = ( lvl->status == syck_lvl_iseq || lvl-
                             {
                                 return YAML_INVALID;
                             }
+                            /* a value without a key starts the mapping */
+                            ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                             lvl->status = syck_lvl_map;
-                            /* the value of the explicit key */
-                            lvl->ncount = 0;
+                            /*
+                             * The value of the explicit key is a node of its own,
+                             * indented as the entry of a sequence: ": key: value"
+                             */
+                            if ( lvl->ncount == 1 )
+                            {
+                                lvl->ncount = 0;
+                                lvl->anctag = 0;
+                                FORCE_NEXT_TOKEN(YAML_IOPEN);
+                                if ( *YYCURSOR == '#' || is_newline( YYCURSOR ) || is_newline( YYCURSOR - 1 ) )
+                                {
+                                    YYCURSOR--;
+                                    ADD_LEVEL((YYTOKEN + 1) - YYLINEPTR, syck_lvl_seq);
+                                }
+                                else
+                                {
+                                    ADD_LEVEL(YYCURSOR - YYLINEPTR, syck_lvl_seq);
+                                    CURRENT_LEVEL()->anctag = 1;
+                                }
+                                return ':';
+                            }
                         }
                         /* the key of a single pair in a flow sequence is on one line */
                         if ( *YYTOKEN == ':' && lvl->status == syck_lvl_iseq &&
@@ -1313,13 +1343,13 @@ CDELIMS             {   const int lines = ( lvl->status == syck_lvl_iseq || lvl-
                             ? parser->version_minor : parser->default_minor;
                         if ( major == 1 && minor == 0 )
                             YYCURSOR--;
-                        else if ( version_ge( parser, 1, 2 ) && props_have_content( YYTOKEN + 1 ) )
+                        else if ( version_ge( parser, 1, 2 ) && props_have_content( YYTOKEN ) )
                         {
                             ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         }
                         goto TransferMethod;
                     }
-"!"                 {   if ( version_ge( parser, 1, 2 ) && props_have_content( YYTOKEN + 1 ) )
+"!"                 {   if ( version_ge( parser, 1, 2 ) && props_have_content( YYTOKEN ) )
                         {
                             ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         }

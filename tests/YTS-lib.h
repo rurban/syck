@@ -51,8 +51,10 @@ void test_output_handler(SyckEmitter *emitter, const char *str, long len);
 void test_emitter_handler(SyckEmitter *emitter, st_data_t data);
 void CuRoundTrip(CuTest *tc, TestNode *stream);
 void emit_stream(CuString *cs, TestNode *s);
-void test_yaml_and_stream(CuString *cs, const char *yaml, CuString *ev, int should_fail);
+/* returns the number of parser errors */
+int test_yaml_and_stream(CuString *cs, const char *yaml, CuString *ev, int should_fail);
 // max linelength 256!
 __attribute__malloc__
 CuString *CuSlurpFile(FILE *fh);
 int compare_cs(CuTest *tc, FILE *fh, const CuString *cs);
+int compare_out(CuTest *tc, const char *name, FILE *fh, const CuString *cs, const char *in_yaml);

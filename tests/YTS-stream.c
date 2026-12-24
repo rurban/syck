@@ -48,7 +48,7 @@ int main(int argc, char **argv) {
    struct dirent **files;
    size_t fsize, nread;
    int retval = 0;
-   int n, should_fail = 0;
+   int n, should_fail = 0, errors;
 
    if (argc > 2 && strEQc(argv[1], "--debug")) {
        argc--;
@@ -150,11 +150,11 @@ int main(int argc, char **argv) {
 
    cs = CuStringNew();
    ev = CuStringNew();
-   test_yaml_and_stream(cs, yaml, ev, should_fail); // display the errors
+   errors = test_yaml_and_stream(cs, yaml, ev, should_fail); // display the errors
 
    if (outfh) {
        //CuStringAppend(cs, "---\n");
-       if (!compare_cs(NULL, outfh, cs))
+       if (!compare_out(NULL, fn, outfh, cs, yaml))
            printf("OK out.yaml matches\n");
        else {
            if (should_fail)
@@ -169,6 +169,10 @@ int main(int argc, char **argv) {
    } else {
        if (should_fail) {
            printf("FAIL should not parse\n");
+           retval++;
+       }
+       else if (errors) {
+           printf("FAIL does not parse\n");
            retval++;
        }
        else { // have no out.yaml to compare against

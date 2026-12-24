@@ -16,7 +16,7 @@
 
 ## Syck 0.70
 
-[ ] Check the !! shorthand. !binary becomes !!binary
+[x] Check the !! shorthand. !binary becomes !!binary
 [ ] Check if the %YAML 1.0 directive is allowed (space not :
     for forward compat)
 [ ] Check if a ^ prefixed tag is allowed (but ignored)
@@ -42,6 +42,11 @@
 ## Syck 0.90
 
 [ ] Python extension with complete hooks.
-[ ] Full YAML 1.1 and 1.2 support.
+[x] Full YAML 1.1 and 1.2 support. The yaml-test-suite passes.
+[x] %TAG directives and tag handles
+[x] Emitter mode to preserve the parsed styles (syck_emitter_preserve_style)
+[ ] Match the test.event streams of the yaml-test-suite, esp. the events
+    before a syntax error (73 tests).
+[ ] Use the preserve_style emitter in the extensions.
 [x] UTF-16 and UTF-32 support for 1.2 (via BOM)
 

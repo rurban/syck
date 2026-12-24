@@ -26,6 +26,30 @@
     and dump. (GH #4)
   - Export the st_ symbol table functions from the shared library again.
     The php extension could not be loaded without st_foreach. (GH #6)
+  - The full yaml-test-suite passes: all 402 tests and subtests parse or
+    fail as required, and roundtrip to their out.yaml.
+  - New opt-in emitter mode syck_emitter_preserve_style(), which keeps
+    the scalar and collection styles, anchors, aliases, tags and document
+    markers of the parsed nodes. New syck_emit_anchor(), syck_emit_alias().
+    The default emitter output did not change.
+  - %TAG directives and tag handles. New syck_parser_add_tag_directive(),
+    syck_parser_tag_prefix(), syck_set_nonspecific_tag() and
+    SyckNode.explicit_tag. Since YAML 1.1 tags are written as !!name,
+    !name or !<uri>.
+  - YAML 1.2 flow scalars: line folding in plain and quoted scalars, and
+    all the escapes. YAML 1.2 anchor names.
+  - Rewrote the block scalar lexer: indentation indicators, leading and
+    trailing empty lines, tabs in the content.
+  - Explicit keys without values, values without keys, empty keys,
+    single pairs and explicit keys in flow sequences, properties on own
+    lines, zero-indented sequences as mapping values.
+  - Many inputs, which are invalid since YAML 1.1 or 1.2, are syntax errors
+    with these versions now: tabs as indentation, multiline implicit keys,
+    block collections on the line of a key, bad directives and more.
+    YAML 1.0 documents are parsed as before.
+  - New SyckParser.lex_flags and tag_directives fields: the struct layout
+    changed. New syck_parser_version_ge().
+  - The emitter quotes scalars which look like document markers.
   - The ruby, perl, php, lua, cocoa and io extensions keep the YAML 1.0 types.
   - ruby: fix the build with gcc 14, and the crash when a node is freed
     or marked by the GC before it is initialized.

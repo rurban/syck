@@ -729,6 +729,8 @@ syck_parse( SyckParser *p )
     /* a %YAML directive is only valid for its document */
     p->version_major = 0;
     p->version_minor = 0;
+    /* and its --- and ... markers */
+    p->doctype = syck_doctype_none;
     syckparse( p );
     DPRINTF ((stderr, "DEBUG %s root=%lu\n", __FUNCTION__, p->root));
     return p->root;

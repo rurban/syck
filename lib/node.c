@@ -30,6 +30,7 @@ syck_alloc_node( enum syck_kind_tag type )
     s->type_id = NULL;
     s->anchor = NULL;
     s->shortcut = NULL;
+    s->explicit_tag = 0;
     DPRINTF((stderr, "DEBUG %s %p\n", __FUNCTION__, s));
 
     return s;

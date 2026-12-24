@@ -142,6 +142,11 @@ syck_new_emitter(void)
     syck_emitter_reset_levels( e );
     e->permit_duplicate_refs = EMITTER_PERMIT_DUPLICATE_REFS;
     e->bonus = NULL;
+    e->preserve_style = 0;
+    e->column = 0;
+    e->whitespace = 1;
+    e->indention = 1;
+    e->docs = 0;
     return e;
 }
 
@@ -229,6 +234,8 @@ syck_emitter_add_level( SyckEmitter *e, int len, enum syck_level_status status )
     e->levels[e->lvl_idx].anctag = 0;
     e->levels[e->lvl_idx].domain = syck_strndup( e->levels[e->lvl_idx-1].domain, strlen( e->levels[e->lvl_idx-1].domain ) );
     e->levels[e->lvl_idx].status = status;
+    e->levels[e->lvl_idx].anchor = NULL;
+    e->levels[e->lvl_idx].tag = NULL;
     e->lvl_idx += 1;
 }
 
@@ -247,6 +254,8 @@ syck_emitter_reset_levels( SyckEmitter *e )
         e->levels[0].ncount = 0;
         e->levels[0].anctag = 0;
         e->levels[0].domain = syck_strndup( "", 0 );
+        e->levels[0].anchor = NULL;
+        e->levels[0].tag = NULL;
     }
     e->levels[0].status = syck_lvl_header;
 }
@@ -377,6 +386,922 @@ syck_emitter_flush( SyckEmitter *e, long check_room )
 }
 
 /*
+ * The preserve_style mode: the nodes are written in their given styles, with
+ * their anchors and tags, in the layout of libyaml. As the yaml-test-suite
+ * expects it in its out.yaml.
+ */
+void
+syck_emitter_preserve_style( SyckEmitter *e, int flag )
+{
+    e->preserve_style = flag;
+}
+
+/* UTF-8, with the end of the string as NUL */
+#define PS_AT(p, end, i)  ( (p) + (i) < (end) ? (unsigned char)(p)[i] : 0 )
+#define PS_IS_SPACE(p, end)  ( PS_AT(p, end, 0) == ' ' )
+#define PS_IS_BLANK(p, end)  ( PS_AT(p, end, 0) == ' ' || PS_AT(p, end, 0) == '\t' )
+
+static int
+ps_width( const char *p, const char *end )
+{
+    const unsigned char c = PS_AT(p, end, 0);
+    int w = ( c & 0x80 ) == 0x00 ? 1 :
+            ( c & 0xE0 ) == 0xC0 ? 2 :
+            ( c & 0xF0 ) == 0xE0 ? 3 :
+            ( c & 0xF8 ) == 0xF0 ? 4 : 1;
+    if ( p + w > end ) w = end - p;
+    return w > 0 ? w : 1;
+}
+
+static int
+ps_is_break( const char *p, const char *end )
+{
+    const unsigned char c = PS_AT(p, end, 0);
+    return c == '\r' || c == '\n' ||
+        ( c == 0xC2 && PS_AT(p, end, 1) == 0x85 ) ||
+        ( c == 0xE2 && PS_AT(p, end, 1) == 0x80 &&
+          ( PS_AT(p, end, 2) == 0xA8 || PS_AT(p, end, 2) == 0xA9 ) );
+}
+
+static int
+ps_is_blankz( const char *p, const char *end )
+{
+    return p >= end || PS_IS_BLANK(p, end) || ps_is_break( p, end ) || *p == '\0';
+}
+
+static int
+ps_is_printable( const char *p, const char *end )
+{
+    const unsigned char c = PS_AT(p, end, 0), c1 = PS_AT(p, end, 1), c2 = PS_AT(p, end, 2);
+    return c == 0x0A || ( c >= 0x20 && c <= 0x7E ) ||
+        ( c == 0xC2 && c1 >= 0xA0 ) ||
+        ( c > 0xC2 && c < 0xED ) ||
+        ( c == 0xED && c1 < 0xA0 ) ||
+        c == 0xEE ||
+        ( c == 0xEF && !( c1 == 0xBB && c2 == 0xBF ) &&
+          !( c1 == 0xBF && ( c2 == 0xBE || c2 == 0xBF ) ) );
+}
+
+static void
+ps_put( SyckEmitter *e, const char *str, long len )
+{
+    long i;
+    syck_emitter_write( e, str, len );
+    for ( i = 0; i < len; i++ )
+    {
+        if ( ( (unsigned char)str[i] & 0xC0 ) != 0x80 ) e->column++;
+    }
+}
+
+static void
+ps_break( SyckEmitter *e )
+{
+    syck_emitter_write( e, "\n", 1 );
+    e->column = 0;
+}
+
+/* a line break of the scalar */
+static void
+ps_write_break( SyckEmitter *e, const char *p, int w )
+{
+    if ( *p == '\n' )
+    {
+        ps_break( e );
+    }
+    else
+    {
+        syck_emitter_write( e, p, w );
+        e->column = 0;
+    }
+}
+
+static void
+ps_indent( SyckEmitter *e, int indent )
+{
+    if ( indent < 0 ) indent = 0;
+    if ( !e->indention || e->column > indent ||
+         ( e->column == indent && !e->whitespace ) )
+    {
+        ps_break( e );
+    }
+    while ( e->column < indent )
+    {
+        ps_put( e, " ", 1 );
+    }
+    e->whitespace = 1;
+    e->indention = 1;
+}
+
+static void
+ps_indicator( SyckEmitter *e, const char *indicator, int need_whitespace,
+              int is_whitespace, int is_indention )
+{
+    if ( need_whitespace && !e->whitespace )
+    {
+        ps_put( e, " ", 1 );
+    }
+    ps_put( e, indicator, strlen( indicator ) );
+    e->whitespace = is_whitespace;
+    e->indention = ( e->indention && is_indention );
+}
+
+/* the kind of the parent of a node */
+#define PS_ROOT(e)    ( (e)->lvl_idx == 2 )
+#define PS_IN_MAP(p)  ( (p)->status == syck_lvl_map || (p)->status == syck_lvl_mapx )
+#define PS_KEY(e, p)  ( !PS_ROOT(e) && PS_IN_MAP(p) && (p)->ncount % 2 == 1 )
+
+/* tag:yaml.org,2002:str as !!str, x-private:foo as !foo, the rest verbatim */
+static void
+ps_tag( SyckEmitter *e, const char *tag )
+{
+    static const char yaml_prefix[] = "tag:" YAML_DOMAIN ":";
+    if ( !e->whitespace )
+    {
+        ps_put( e, " ", 1 );
+    }
+    if ( *tag == '\0' || strcmp( tag, "!" ) == 0 )
+    {
+        ps_put( e, "!", 1 );
+    }
+    else if ( strncmp( tag, yaml_prefix, sizeof(yaml_prefix) - 1 ) == 0 )
+    {
+        ps_put( e, "!!", 2 );
+        ps_put( e, tag + sizeof(yaml_prefix) - 1, strlen( tag ) - ( sizeof(yaml_prefix) - 1 ) );
+    }
+    else if ( strncmp( tag, "x-private:", 10 ) == 0 )
+    {
+        ps_put( e, "!", 1 );
+        ps_put( e, tag + 10, strlen( tag ) - 10 );
+    }
+    else if ( *tag == '!' )
+    {
+        ps_put( e, tag, strlen( tag ) );
+    }
+    else
+    {
+        ps_put( e, "!<", 2 );
+        ps_put( e, tag, strlen( tag ) );
+        ps_put( e, ">", 1 );
+    }
+    e->whitespace = 0;
+    e->indention = 0;
+}
+
+/* the anchor and tag of the node */
+static void
+ps_properties( SyckEmitter *e, SyckLevel *lvl )
+{
+    if ( lvl->anchor != NULL )
+    {
+        ps_indicator( e, "&", 1, 0, 0 );
+        ps_put( e, lvl->anchor, strlen( lvl->anchor ) );
+        e->whitespace = 0;
+        e->indention = 0;
+        lvl->anchor = NULL;
+    }
+    if ( lvl->tag != NULL )
+    {
+        ps_tag( e, lvl->tag );
+        lvl->tag = NULL;
+    }
+}
+
+struct ps_scalar {
+    int multiline;
+    int flow_plain_allowed;
+    int block_plain_allowed;
+    int single_quoted_allowed;
+    int block_allowed;
+};
+
+static void
+ps_analyze_scalar( struct ps_scalar *a, const char *str, long len )
+{
+    const char *p = str, *end = str + len;
+    int block_indicators = 0, flow_indicators = 0, line_breaks = 0, special_characters = 0;
+    int leading_space = 0, leading_break = 0, trailing_space = 0, trailing_break = 0;
+    int break_space = 0, space_break = 0;
+    int preceded_by_whitespace = 1, followed_by_whitespace;
+    int previous_space = 0, previous_break = 0;
+
+    if ( len == 0 )
+    {
+        a->multiline = 0;
+        a->flow_plain_allowed = 0;
+        a->block_plain_allowed = 1;
+        a->single_quoted_allowed = 1;
+        a->block_allowed = 0;
+        return;
+    }
+    if ( len >= 3 && ( strncmp( str, "---", 3 ) == 0 || strncmp( str, "...", 3 ) == 0 ) )
+    {
+        block_indicators = 1;
+        flow_indicators = 1;
+    }
+    followed_by_whitespace = ps_is_blankz( p + ps_width( p, end ), end );
+
+    while ( p < end )
+    {
+        const int w = ps_width( p, end );
+        const unsigned char c = (unsigned char)*p;
+        if ( p == str )
+        {
+            if ( strchr( "#,[]{}&*!|>'\"%@`", c ) != NULL )
+            {
+                flow_indicators = 1;
+                block_indicators = 1;
+            }
+            if ( c == '?' || c == ':' )
+            {
+                flow_indicators = 1;
+                if ( followed_by_whitespace ) block_indicators = 1;
+            }
+            if ( c == '-' && followed_by_whitespace )
+            {
+                flow_indicators = 1;
+                block_indicators = 1;
+            }
+        }
+        else
+        {
+            if ( strchr( ",?[]{}", c ) != NULL )
+            {
+                flow_indicators = 1;
+            }
+            if ( c == ':' )
+            {
+                flow_indicators = 1;
+                if ( followed_by_whitespace ) block_indicators = 1;
+            }
+            if ( c == '#' && preceded_by_whitespace )
+            {
+                flow_indicators = 1;
+                block_indicators = 1;
+            }
+        }
+        /* non-ASCII is escaped */
+        if ( !ps_is_printable( p, end ) || c >= 0x80 )
+        {
+            special_characters = 1;
+        }
+        if ( ps_is_break( p, end ) )
+        {
+            line_breaks = 1;
+        }
+        if ( c == ' ' )
+        {
+            if ( p == str ) leading_space = 1;
+            if ( p + w == end ) trailing_space = 1;
+            if ( previous_break ) break_space = 1;
+            previous_space = 1;
+            previous_break = 0;
+        }
+        else if ( ps_is_break( p, end ) )
+        {
+            if ( p == str ) leading_break = 1;
+            if ( p + w == end ) trailing_break = 1;
+            if ( previous_space ) space_break = 1;
+            previous_space = 0;
+            previous_break = 1;
+        }
+        else
+        {
+            previous_space = 0;
+            previous_break = 0;
+        }
+        preceded_by_whitespace = ps_is_blankz( p, end );
+        p += w;
+        if ( p < end )
+        {
+            followed_by_whitespace = ps_is_blankz( p + ps_width( p, end ), end );
+        }
+    }
+
+    a->multiline = line_breaks;
+    a->flow_plain_allowed = 1;
+    a->block_plain_allowed = 1;
+    a->single_quoted_allowed = 1;
+    a->block_allowed = 1;
+    if ( leading_space || leading_break || trailing_space || trailing_break )
+    {
+        a->flow_plain_allowed = 0;
+        a->block_plain_allowed = 0;
+    }
+    if ( trailing_space )
+    {
+        a->block_allowed = 0;
+    }
+    if ( break_space )
+    {
+        a->flow_plain_allowed = 0;
+        a->block_plain_allowed = 0;
+        a->single_quoted_allowed = 0;
+    }
+    if ( space_break || special_characters )
+    {
+        a->flow_plain_allowed = 0;
+        a->block_plain_allowed = 0;
+        a->single_quoted_allowed = 0;
+        a->block_allowed = 0;
+    }
+    if ( line_breaks )
+    {
+        a->flow_plain_allowed = 0;
+        a->block_plain_allowed = 0;
+    }
+    if ( flow_indicators )
+    {
+        a->flow_plain_allowed = 0;
+    }
+    if ( block_indicators )
+    {
+        a->block_plain_allowed = 0;
+    }
+}
+
+static void
+ps_write_plain( SyckEmitter *e, int indent, const char *str, long len, int allow_breaks )
+{
+    const char *p = str, *end = str + len;
+    int spaces = 0, breaks = 0;
+
+    if ( !e->whitespace && len > 0 )
+    {
+        ps_put( e, " ", 1 );
+    }
+    while ( p < end )
+    {
+        const int w = ps_width( p, end );
+        if ( PS_IS_SPACE(p, end) )
+        {
+            if ( allow_breaks && !spaces && e->column > e->best_width &&
+                 !PS_IS_SPACE(p + 1, end) )
+            {
+                ps_indent( e, indent );
+            }
+            else
+            {
+                ps_put( e, p, w );
+            }
+            spaces = 1;
+        }
+        else if ( ps_is_break( p, end ) )
+        {
+            if ( !breaks && *p == '\n' )
+            {
+                ps_break( e );
+            }
+            ps_write_break( e, p, w );
+            e->indention = 1;
+            breaks = 1;
+        }
+        else
+        {
+            if ( breaks )
+            {
+                ps_indent( e, indent );
+            }
+            ps_put( e, p, w );
+            e->indention = 0;
+            spaces = 0;
+            breaks = 0;
+        }
+        p += w;
+    }
+    e->whitespace = 0;
+    e->indention = 0;
+}
+
+static void
+ps_write_single_quoted( SyckEmitter *e, int indent, const char *str, long len, int allow_breaks )
+{
+    const char *p = str, *end = str + len;
+    int spaces = 0, breaks = 0;
+
+    ps_indicator( e, "'", 1, 0, 0 );
+    while ( p < end )
+    {
+        const int w = ps_width( p, end );
+        if ( PS_IS_SPACE(p, end) )
+        {
+            if ( allow_breaks && !spaces && e->column > e->best_width &&
+                 p != str && p + 1 != end && !PS_IS_SPACE(p + 1, end) )
+            {
+                ps_indent( e, indent );
+            }
+            else
+            {
+                ps_put( e, p, w );
+            }
+            spaces = 1;
+        }
+        else if ( ps_is_break( p, end ) )
+        {
+            if ( !breaks && *p == '\n' )
+            {
+                ps_break( e );
+            }
+            ps_write_break( e, p, w );
+            e->indention = 1;
+            breaks = 1;
+        }
+        else
+        {
+            if ( breaks )
+            {
+                ps_indent( e, indent );
+            }
+            if ( *p == '\'' )
+            {
+                ps_put( e, "'", 1 );
+            }
+            ps_put( e, p, w );
+            e->indention = 0;
+            spaces = 0;
+            breaks = 0;
+        }
+        p += w;
+    }
+    if ( breaks )
+    {
+        ps_indent( e, indent );
+    }
+    ps_indicator( e, "'", 0, 0, 0 );
+    e->whitespace = 0;
+    e->indention = 0;
+}
+
+static void
+ps_write_double_quoted( SyckEmitter *e, int indent, const char *str, long len, int allow_breaks )
+{
+    const char *p = str, *end = str + len;
+    int spaces = 0;
+
+    ps_indicator( e, "\"", 1, 0, 0 );
+    while ( p < end )
+    {
+        const int w = ps_width( p, end );
+        const unsigned char c = (unsigned char)*p;
+        if ( !ps_is_printable( p, end ) || c >= 0x80 || ps_is_break( p, end ) ||
+             c == '"' || c == '\\' )
+        {
+            unsigned long value;
+            char buf[12];
+            int k;
+            value = ( c & 0x80 ) == 0x00 ? ( c & 0x7F ) :
+                    ( c & 0xE0 ) == 0xC0 ? ( c & 0x1F ) :
+                    ( c & 0xF0 ) == 0xE0 ? ( c & 0x0F ) :
+                    ( c & 0xF8 ) == 0xF0 ? ( c & 0x07 ) : c;
+            for ( k = 1; k < w; k++ )
+            {
+                value = ( value << 6 ) + ( (unsigned char)p[k] & 0x3F );
+            }
+            switch ( value )
+            {
+                case 0x00: ps_put( e, "\\0", 2 ); break;
+                case 0x07: ps_put( e, "\\a", 2 ); break;
+                case 0x08: ps_put( e, "\\b", 2 ); break;
+                case 0x09: ps_put( e, "\\t", 2 ); break;
+                case 0x0A: ps_put( e, "\\n", 2 ); break;
+                case 0x0B: ps_put( e, "\\v", 2 ); break;
+                case 0x0C: ps_put( e, "\\f", 2 ); break;
+                case 0x0D: ps_put( e, "\\r", 2 ); break;
+                case 0x1B: ps_put( e, "\\e", 2 ); break;
+                case 0x22: ps_put( e, "\\\"", 2 ); break;
+                case 0x5C: ps_put( e, "\\\\", 2 ); break;
+                case 0x85: ps_put( e, "\\N", 2 ); break;
+                case 0xA0: ps_put( e, "\\_", 2 ); break;
+                case 0x2028: ps_put( e, "\\L", 2 ); break;
+                case 0x2029: ps_put( e, "\\P", 2 ); break;
+                default:
+                    if ( value <= 0xFF )
+                        snprintf( buf, sizeof(buf), "\\x%02lX", value );
+                    else if ( value <= 0xFFFF )
+                        snprintf( buf, sizeof(buf), "\\u%04lX", value );
+                    else
+                        snprintf( buf, sizeof(buf), "\\U%08lX", value );
+                    ps_put( e, buf, strlen( buf ) );
+                    break;
+            }
+            spaces = 0;
+        }
+        else if ( c == ' ' )
+        {
+            if ( allow_breaks && !spaces && e->column > e->best_width &&
+                 p != str && p + 1 != end )
+            {
+                ps_indent( e, indent );
+                if ( PS_IS_SPACE(p + 1, end) )
+                {
+                    ps_put( e, "\\", 1 );
+                }
+            }
+            else
+            {
+                ps_put( e, p, w );
+            }
+            spaces = 1;
+        }
+        else
+        {
+            ps_put( e, p, w );
+            spaces = 0;
+        }
+        p += w;
+    }
+    ps_indicator( e, "\"", 0, 0, 0 );
+    e->whitespace = 0;
+    e->indention = 0;
+}
+
+/* the indentation and chomping indicators */
+static void
+ps_write_block_hints( SyckEmitter *e, const char *str, long len )
+{
+    const char *end = str + len, *first = str;
+    /* the first line with content sets the indentation */
+    while ( first < end && ps_is_break( first, end ) )
+    {
+        first += ps_width( first, end );
+    }
+    if ( PS_IS_SPACE(first, end) )
+    {
+        char hint[2] = { (char)( '0' + e->indent ), '\0' };
+        ps_indicator( e, hint, 0, 0, 0 );
+    }
+    if ( len == 0 )
+    {
+        ps_indicator( e, "-", 0, 0, 0 );
+    }
+    else
+    {
+        /* the last character, and the one before */
+        const char *last = end - 1, *prev;
+        while ( last > str && ( (unsigned char)*last & 0xC0 ) == 0x80 ) last--;
+        if ( !ps_is_break( last, end ) )
+        {
+            ps_indicator( e, "-", 0, 0, 0 );
+        }
+        else if ( last == str )
+        {
+            ps_indicator( e, "+", 0, 0, 0 );
+        }
+        else
+        {
+            prev = last - 1;
+            while ( prev > str && ( (unsigned char)*prev & 0xC0 ) == 0x80 ) prev--;
+            if ( ps_is_break( prev, end ) )
+            {
+                ps_indicator( e, "+", 0, 0, 0 );
+            }
+        }
+    }
+}
+
+static void
+ps_write_literal( SyckEmitter *e, int indent, const char *str, long len )
+{
+    const char *p = str, *end = str + len;
+    int breaks = 1;
+
+    ps_indicator( e, "|", 1, 0, 0 );
+    ps_write_block_hints( e, str, len );
+    ps_break( e );
+    e->indention = 1;
+    e->whitespace = 1;
+    while ( p < end )
+    {
+        const int w = ps_width( p, end );
+        if ( ps_is_break( p, end ) )
+        {
+            ps_write_break( e, p, w );
+            e->indention = 1;
+            breaks = 1;
+        }
+        else
+        {
+            if ( breaks )
+            {
+                ps_indent( e, indent );
+            }
+            ps_put( e, p, w );
+            e->indention = 0;
+            breaks = 0;
+        }
+        p += w;
+    }
+}
+
+static void
+ps_write_folded( SyckEmitter *e, int indent, const char *str, long len )
+{
+    const char *p = str, *end = str + len;
+    int breaks = 1, leading_spaces = 1;
+
+    ps_indicator( e, ">", 1, 0, 0 );
+    ps_write_block_hints( e, str, len );
+    ps_break( e );
+    e->indention = 1;
+    e->whitespace = 1;
+    while ( p < end )
+    {
+        const int w = ps_width( p, end );
+        if ( ps_is_break( p, end ) )
+        {
+            if ( !breaks && !leading_spaces && *p == '\n' )
+            {
+                const char *k = p;
+                while ( k < end && ps_is_break( k, end ) )
+                {
+                    k += ps_width( k, end );
+                }
+                if ( !ps_is_blankz( k, end ) )
+                {
+                    ps_break( e );
+                }
+            }
+            ps_write_break( e, p, w );
+            e->indention = 1;
+            breaks = 1;
+        }
+        else
+        {
+            if ( breaks )
+            {
+                ps_indent( e, indent );
+                leading_spaces = PS_IS_BLANK(p, end);
+            }
+            if ( !breaks && PS_IS_SPACE(p, end) && !PS_IS_SPACE(p + 1, end) &&
+                 e->column > e->best_width )
+            {
+                ps_indent( e, indent );
+            }
+            else
+            {
+                ps_put( e, p, w );
+            }
+            e->indention = 0;
+            breaks = 0;
+        }
+        p += w;
+    }
+}
+
+static void
+ps_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style style,
+                const char *str, long len )
+{
+    SyckLevel *lvl = syck_emitter_current_level( e );
+    SyckLevel *parent = syck_emitter_parent_level( e );
+    const int key = PS_KEY(e, parent);
+    int simple_key = 0;
+    int indent = lvl->spaces < 0 ? e->indent : lvl->spaces + e->indent;
+    struct ps_scalar a;
+
+    ps_analyze_scalar( &a, str, len );
+    lvl->tag = tag;
+    if ( key )
+    {
+        long length = len;
+        if ( lvl->anchor ) length += strlen( lvl->anchor );
+        if ( lvl->tag ) length += strlen( lvl->tag );
+        simple_key = ( !a.multiline && length <= 128 );
+        if ( simple_key )
+        {
+            parent->status = syck_lvl_map;
+        }
+        else
+        {
+            parent->status = syck_lvl_mapx;
+            ps_indicator( e, "?", 1, 0, 1 );
+        }
+    }
+
+    /* the style, as far as it is allowed */
+    if ( style == scalar_none )
+    {
+        style = scalar_plain;
+    }
+    if ( simple_key && a.multiline )
+    {
+        style = scalar_2quote;
+    }
+    if ( style == scalar_plain )
+    {
+        if ( !a.block_plain_allowed || ( len == 0 && simple_key ) )
+        {
+            style = scalar_1quote;
+        }
+    }
+    if ( style == scalar_1quote )
+    {
+        if ( !a.single_quoted_allowed )
+        {
+            style = scalar_2quote;
+        }
+    }
+    if ( style == scalar_literal || style == scalar_fold )
+    {
+        if ( !a.block_allowed || simple_key )
+        {
+            style = scalar_2quote;
+        }
+    }
+
+    ps_properties( e, lvl );
+    switch ( style )
+    {
+        case scalar_1quote:
+            ps_write_single_quoted( e, indent, str, len, !simple_key );
+            break;
+        case scalar_literal:
+            ps_write_literal( e, indent, str, len );
+            break;
+        case scalar_fold:
+            ps_write_folded( e, indent, str, len );
+            break;
+        case scalar_plain:
+            ps_write_plain( e, indent, str, len, !simple_key );
+            break;
+        case scalar_none:
+        case scalar_2quote:
+        case scalar_2quote_1:
+        default:
+            ps_write_double_quoted( e, indent, str, len, !simple_key );
+            break;
+    }
+}
+
+/* Start a block collection with its first item, an empty one is in flow style */
+static void
+ps_start_collection( SyckEmitter *e, SyckLevel *lvl )
+{
+    SyckLevel *parent = lvl - 1;
+    const int root = ( lvl == &e->levels[1] );
+    if ( !root && PS_IN_MAP(parent) && parent->ncount % 2 == 1 )
+    {
+        /* never a simple key */
+        parent->status = syck_lvl_mapx;
+        ps_indicator( e, "?", 1, 0, 1 );
+    }
+    ps_properties( e, lvl );
+    if ( parent->spaces < 0 )
+    {
+        lvl->spaces = 0;
+    }
+    else if ( lvl->status == syck_lvl_seq && !root && PS_IN_MAP(parent) && !e->indention )
+    {
+        /* not indented in a mapping */
+        lvl->spaces = parent->spaces;
+    }
+    else
+    {
+        lvl->spaces = parent->spaces + e->indent;
+    }
+}
+
+static void
+ps_emit_item( SyckEmitter *e, st_data_t n )
+{
+    SyckLevel *lvl = syck_emitter_current_level( e );
+
+    if ( lvl->ncount == 0 )
+    {
+        ps_start_collection( e, lvl );
+    }
+    if ( lvl->status == syck_lvl_seq )
+    {
+        ps_indent( e, lvl->spaces );
+        ps_indicator( e, "-", 1, 0, 1 );
+    }
+    else if ( lvl->ncount % 2 == 0 )
+    {
+        ps_indent( e, lvl->spaces );
+        lvl->status = syck_lvl_map;
+    }
+    else if ( lvl->status == syck_lvl_map )
+    {
+        ps_indicator( e, ":", 0, 0, 0 );
+    }
+    else
+    {
+        ps_indent( e, lvl->spaces );
+        ps_indicator( e, ":", 1, 0, 1 );
+    }
+    lvl->ncount++;
+    syck_emit( e, n );
+    /* the level might be reallocated */
+    lvl = syck_emitter_current_level( e );
+    if ( lvl->status == syck_lvl_mapx && lvl->ncount % 2 == 0 )
+    {
+        lvl->status = syck_lvl_map;
+    }
+}
+
+static void
+ps_emit_end( SyckEmitter *e )
+{
+    SyckLevel *lvl = syck_emitter_current_level( e );
+    SyckLevel *parent;
+    if ( e->lvl_idx < 2 || ( lvl->status != syck_lvl_seq && !PS_IN_MAP(lvl) ) )
+    {
+        return;
+    }
+    parent = syck_emitter_parent_level( e );
+    if ( lvl->ncount == 0 )
+    {
+        if ( PS_KEY(e, parent) )
+        {
+            parent->status = syck_lvl_map;
+        }
+        ps_properties( e, lvl );
+        ps_indicator( e, lvl->status == syck_lvl_seq ? "[" : "{", 1, 1, 0 );
+        ps_indicator( e, lvl->status == syck_lvl_seq ? "]" : "}", 0, 0, 0 );
+    }
+}
+
+static void
+ps_emit( SyckEmitter *e, st_data_t n )
+{
+    SyckLevel *parent = syck_emitter_current_level( e );
+    const int root = ( e->lvl_idx == 1 );
+
+    if ( root )
+    {
+        /* only the first document may start without the --- */
+        if ( ( e->doctype & syck_doctype_start ) || e->docs > 0 )
+        {
+            ps_indent( e, 0 );
+            ps_indicator( e, "---", 1, 0, 0 );
+        }
+    }
+    syck_emitter_add_level( e, parent->spaces, syck_lvl_open );
+    (e->emitter_handler)( e, n );
+    syck_emitter_pop_level( e );
+    if ( root )
+    {
+        ps_indent( e, 0 );
+        if ( e->doctype & syck_doctype_end )
+        {
+            ps_indicator( e, "...", 1, 0, 0 );
+            ps_indent( e, 0 );
+        }
+        e->docs++;
+    }
+}
+
+/*
+ * The anchor of the node, before the node. With preserve_style only.
+ */
+void
+syck_emit_anchor( SyckEmitter *e, const char *name )
+{
+    SyckLevel *lvl = syck_emitter_current_level( e );
+    if ( e->preserve_style )
+    {
+        lvl->anchor = name;
+    }
+    else
+    {
+        syck_emitter_write( e, "&", 1 );
+        syck_emitter_write( e, name, strlen( name ) );
+        syck_emitter_write( e, " ", 1 );
+        lvl->anctag = 1;
+    }
+}
+
+/*
+ * An alias to the anchor, instead of the node.
+ */
+void
+syck_emit_alias( SyckEmitter *e, const char *name )
+{
+    if ( e->preserve_style )
+    {
+        SyckLevel *parent = syck_emitter_parent_level( e );
+        const int key = PS_KEY(e, parent);
+        if ( key )
+        {
+            parent->status = syck_lvl_map;
+        }
+        ps_indicator( e, "*", 1, 0, 0 );
+        ps_put( e, name, strlen( name ) );
+        e->whitespace = 0;
+        e->indention = 0;
+        /* the colon would be a part of the name */
+        if ( key )
+        {
+            ps_put( e, " ", 1 );
+        }
+    }
+    else
+    {
+        syck_emitter_write( e, "*", 1 );
+        syck_emitter_write( e, name, strlen( name ) );
+    }
+}
+
+/*
  * Start emitting from the given node, check for anchoring and then
  * issue the callback to the emitter handler.
  */
@@ -388,6 +1313,12 @@ syck_emit( SyckEmitter *e, st_data_t n )
     int indent = 0;
     SyckLevel *parent;
     SyckLevel *lvl = syck_emitter_current_level( e );
+
+    if ( e->preserve_style )
+    {
+        ps_emit( e, n );
+        return;
+    }
 
     /*
      * Determine headers.
@@ -730,6 +1661,12 @@ void syck_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style force_
 #endif
 
     if ( str == NULL ) str = "";
+
+    if ( e->preserve_style )
+    {
+        ps_emit_scalar( e, tag, force_style, str, len );
+        return;
+    }
 
     /* No empty nulls as map keys */
     if ( len == 0 && ( parent->status == syck_lvl_map || parent->status == syck_lvl_imap ) && 
@@ -1230,6 +2167,14 @@ void syck_emit_seq( SyckEmitter *e, const char *tag, enum seq_style style )
     SyckLevel *parent = syck_emitter_parent_level( e );
     SyckLevel *lvl = syck_emitter_current_level( e );
 
+    if ( e->preserve_style )
+    {
+        /* written with the first item */
+        lvl->status = syck_lvl_seq;
+        lvl->tag = tag;
+        return;
+    }
+
     /* complex key
      * There should also be the check "&& style == seq_none",
      * but unfortunately syck cannot parse flow collections as simple keys
@@ -1256,6 +2201,13 @@ void syck_emit_map( SyckEmitter *e, const char *tag, enum map_style style )
 {
     SyckLevel *parent = syck_emitter_parent_level( e );
     SyckLevel *lvl = syck_emitter_current_level( e );
+
+    if ( e->preserve_style )
+    {
+        lvl->status = syck_lvl_map;
+        lvl->tag = tag;
+        return;
+    }
 
     /* complex key
      * There should also be the check "&& style == map_none",
@@ -1284,6 +2236,12 @@ void syck_emit_item( SyckEmitter *e, st_data_t n )
 {
     SyckLevel *lvl = syck_emitter_current_level( e );
     SyckLevel *parent;
+
+    if ( e->preserve_style )
+    {
+        ps_emit_item( e, n );
+        return;
+    }
 
     switch ( lvl->status )
     {
@@ -1393,6 +2351,12 @@ void syck_emit_end( SyckEmitter *e )
 {
     SyckLevel *lvl = syck_emitter_current_level( e );
     SyckLevel *parent = syck_emitter_parent_level( e );
+
+    if ( e->preserve_style )
+    {
+        ps_emit_end( e );
+        return;
+    }
     switch ( lvl->status )
     {
         case syck_lvl_seq:

@@ -20,6 +20,10 @@ struct test_node {
   const char *key;
   struct test_node *value;
   enum scalar_style style;
+  /* from the parser: the anchor, the symbol id, and if the tag was given */
+  const char *anchor;
+  SYMID id;
+  int explicit_tag;
 };
 struct test_node_dyn {
   enum test_types type;
@@ -27,6 +31,9 @@ struct test_node_dyn {
   char *key;
   struct test_node *value;
   enum scalar_style style;
+  char *anchor;
+  SYMID id;
+  int explicit_tag;
 };
 typedef struct test_node TestNode;
 typedef struct test_node_dyn TestNodeDyn;

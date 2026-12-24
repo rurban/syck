@@ -203,6 +203,7 @@ syck_add_transfer( char *uri, SyckNode *n, int taguri )
     {
         S_FREE( n->type_id );
     }
+    n->explicit_tag = 1;
     if ( taguri == 0 )
     {
         n->type_id = uri;

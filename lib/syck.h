@@ -264,6 +264,8 @@ struct _syck_node {
     } data;
     /* Shortcut node */
     void *shortcut;
+    /* The tag was given in the document, not resolved */
+    int explicit_tag;
 };
 
 /*
@@ -356,6 +358,9 @@ struct _syck_level {
     char *domain;
     /* Keeps a node status */
     enum syck_level_status status;
+    /* Emitter: the anchor and tag of the node, not yet written */
+    const char *anchor;
+    const char *tag;
 };
 
 /* Represents a YAML document. There may be multiple per stream. */
@@ -488,6 +493,14 @@ struct _syck_emitter {
     int permit_duplicate_refs;
     /* Pointer for extension's use */
     void *bonus;
+    /* Keep the given styles, anchors and tags, in the layout of libyaml */
+    int preserve_style;
+    /* Its state: the column, is the last character a whitespace,
+       only indentation so far on this line, and the documents so far */
+    int column;
+    int whitespace;
+    int indention;
+    int docs;
 };
 
 /*
@@ -557,6 +570,7 @@ EXPORT __attribute__warn_unused_result__
 SYMID syck_emitter_mark_node( SyckEmitter *e, st_data_t );
 EXPORT void syck_emitter_ignore_id( SyckEmitter *e, SYMID );
 EXPORT void syck_emitter_set_default_version( SyckEmitter *e, int major, int minor );
+EXPORT void syck_emitter_preserve_style( SyckEmitter *e, int );
 EXPORT void syck_output_handler( SyckEmitter *e, SyckOutputHandler );
 EXPORT void syck_emitter_handler( SyckEmitter *e, SyckEmitterHandler );
 EXPORT void syck_free_emitter( SyckEmitter *e );
@@ -576,6 +590,8 @@ EXPORT void syck_emit_item( SyckEmitter *e, st_data_t );
 EXPORT void syck_emit_map( SyckEmitter *e, const char *, enum map_style style );
 EXPORT void syck_emit_end( SyckEmitter *e );
 EXPORT void syck_emit_tag( SyckEmitter *e, const char *tag, const char *ignore );
+EXPORT void syck_emit_anchor( SyckEmitter *e, const char *name );
+EXPORT void syck_emit_alias( SyckEmitter *e, const char *name );
 EXPORT void syck_emit_indent( SyckEmitter *e );
 EXPORT __attribute__warn_unused_result__
 __attribute__returns_nonnull__

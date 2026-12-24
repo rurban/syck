@@ -75,7 +75,7 @@ extern int syckdebug;
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 union YYSTYPE
 {
-#line 33 "gram.y"
+#line 42 "gram.y"
 
     SYMID nodeId;
     SyckNode *nodeData;

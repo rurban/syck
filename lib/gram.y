@@ -384,7 +384,7 @@ top_imp_map     : YAML_TRANSFER indent_sep in_implicit_map
                 ;
 
 complex_key     : word_rep
-                | '?' atoms indent_sep
+                | '?' atom_or_empty
                 {
                     $$ = $2;
                 }
@@ -406,15 +406,22 @@ complex_mapping : complex_key ':' complex_value
                         syck_hdlr_add_node( (SyckParser *)parser, $1 ),
                         syck_hdlr_add_node( (SyckParser *)parser, $3 ) );
                 }
-/*
-		| '?' atoms
+                /* an explicit key without a value */
+		| '?' atom_or_empty
+                {
+                    SYMID key = syck_hdlr_add_node( (SyckParser *)parser, $2 );
+                    NULL_NODE( parser, n );
+                    $$ = syck_new_map( key, syck_hdlr_add_node( (SyckParser *)parser, n ) );
+                }
+                /* a value without a key */
+		| ':' complex_value
                 {
                     NULL_NODE( parser, n );
-                    $$ = syck_new_map(
-                        syck_hdlr_add_node( (SyckParser *)parser, $2 ),
-                        syck_hdlr_add_node( (SyckParser *)parser, n ) );
+                    {
+                        SYMID key = syck_hdlr_add_node( (SyckParser *)parser, n );
+                        $$ = syck_new_map( key, syck_hdlr_add_node( (SyckParser *)parser, $2 ) );
+                    }
                 }
-*/
                 ;
 
 in_implicit_map : complex_mapping

@@ -269,6 +269,16 @@
         } \
     }
 
+/* The block sequence entry and mapping value indicators */
+#define IS_BLANK_OR_EOL( ptr ) \
+    ( *(ptr) == ' ' || *(ptr) == '\t' || *(ptr) == '\0' || is_newline( ptr ) )
+#define IS_SEQ_ENTRY( ptr )  ( *(ptr) == '-' && IS_BLANK_OR_EOL( (ptr) + 1 ) )
+#define IS_VALUE_IND( ptr )  ( *(ptr) == ':' && IS_BLANK_OR_EOL( (ptr) + 1 ) )
+
+/* An anchor or tag */
+#define IS_PROPERTY( tok ) \
+    ( (tok) == YAML_ANCHOR || (tok) == YAML_TRANSFER || (tok) == YAML_TAGURI || (tok) == YAML_ITRANSFER )
+
 /* A document marker at the start of a line */
 #define IS_DOC_MARKER( ptr ) \
     ( ( strncmp( ptr, "---", 3 ) == 0 || strncmp( ptr, "...", 3 ) == 0 ) && \
@@ -412,6 +422,28 @@ resolve_tag( const SyckParser *parser, const char *raw, long len, int secondary 
     }
     uri[o] = '\0';
     return uri;
+}
+
+/*
+ * Does a node follow the properties on this line? Then they belong to it,
+ * and not to a block collection on the next lines.
+ */
+static int
+props_have_content( const char *p )
+{
+    for ( ;; )
+    {
+        while ( *p == ' ' || *p == '\t' ) p++;
+        if ( *p == '\0' || *p == '\n' || *p == '\r' || *p == '#' )
+        {
+            return 0;
+        }
+        if ( *p != '&' && *p != '!' )
+        {
+            return 1;
+        }
+        while ( *p != ' ' && *p != '\t' && *p != '\0' && *p != '\n' && *p != '\r' ) p++;
+    }
 }
 
 /* The code point as UTF-8 into buf, returns its length */
@@ -959,8 +991,60 @@ YINDENT             {   /* Isolate spaces */
                             }
                         }
 
+                        /*
+                         * The properties of the root node on their own line: the
+                         * node follows on the next lines, at their indentation.
+                         */
+                        if ( parser->lvl_idx == 1 && indt_len >= 0 && IS_PROPERTY( parser->last_token ) )
+                        {
+                            doc_level = indt_len;
+                            goto Document;
+                        }
+
+                        /*
+                         * A block sequence as mapping value may be indented as its key:
+                         * "key:\n- a\n- b". It gets a level of its own, at the same
+                         * indentation, until a line which is not an entry.
+                         */
+                        if ( indt_len >= 0 && lvl->status == syck_lvl_seqx && indt_len == lvl->spaces )
+                        {
+                            if ( !IS_SEQ_ENTRY( YYCURSOR ) )
+                            {
+                                POP_LEVEL();
+                                YYPOS(0);
+                                return YAML_IEND;
+                            }
+                        }
+                        else if ( indt_len >= 0 && IS_SEQ_ENTRY( YYCURSOR ) )
+                        {
+                            if ( lvl->status == syck_lvl_map && indt_len == lvl->spaces &&
+                                 ( parser->last_token == ':' || IS_PROPERTY( parser->last_token ) ) )
+                            {
+                                ADD_LEVEL( indt_len, syck_lvl_seqx );
+                                return YAML_IOPEN;
+                            }
+                            /* its properties were on a line of their own: "key:\n  &a\n- a" */
+                            if ( lvl->status == syck_lvl_doc && parser->lvl_idx > 2 &&
+                                 IS_PROPERTY( parser->last_token ) && lvl->spaces > indt_len &&
+                                 ( lvl - 1 )->status == syck_lvl_map && ( lvl - 1 )->spaces == indt_len )
+                            {
+                                lvl->spaces = indt_len;
+                                lvl->status = syck_lvl_seqx;
+                                return YAML_INDENT;
+                            }
+                        }
+
                         /* Check for open indent */
                         ENSURE_YAML_IEND(lvl, indt_len);
+                        /*
+                         * The value of an explicit key on the next line: "? key\n: value".
+                         * No separator of the pairs then.
+                         */
+                        if ( indt_len >= 0 && lvl->ncount == 1 && indt_len == lvl->spaces &&
+                             IS_VALUE_IND( YYCURSOR ) )
+                        {
+                            goto Document;
+                        }
                         ENSURE_YAML_IOPEN(lvl, indt_len, 0);
                         if ( indt_len == -1 )
                         {
@@ -1020,14 +1104,34 @@ CDELIMS             {   POP_LEVEL();
 [:,] ENDSPC         {   if ( *YYTOKEN == ':' && lvl->status != syck_lvl_imap && lvl->status != syck_lvl_iseq )
                         {
                             lvl->status = syck_lvl_map;
+                            /* the value of the explicit key */
+                            lvl->ncount = 0;
                         }
                         lvl->anctag = 0;
                         YYPOS(1);
                         return YYTOKEN[0];
                     }
 
-[-?] ENDSPC         {   ENSURE_YAML_IOPEN(lvl, YYTOKEN - YYLINEPTR, 1);
+[-?] ENDSPC         {   /* an explicit key in a flow collection, but no block sequence */
+                        if ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap )
+                        {
+                            if ( *YYTOKEN == '?' )
+                            {
+                                YYPOS(1);
+                                return '?';
+                            }
+                            if ( version_ge( parser, 1, 1 ) )
+                            {
+                                return YAML_INVALID;
+                            }
+                        }
+                        ENSURE_YAML_IOPEN(lvl, YYTOKEN - YYLINEPTR, 1);
                         lvl->anctag = 0;
+                        /* an explicit key, its value might follow on the next lines */
+                        if ( *YYTOKEN == '?' )
+                        {
+                            lvl->ncount = 1;
+                        }
                         FORCE_NEXT_TOKEN(YAML_IOPEN);
                         if ( *YYCURSOR == '#' || is_newline( YYCURSOR ) || is_newline( YYCURSOR - 1 ) )
                         {
@@ -1044,7 +1148,16 @@ CDELIMS             {   POP_LEVEL();
                     }
 
 "&" ANCHORC+        {   /* Before YAML 1.2 only words */
-                        if ( !version_ge( parser, 1, 2 ) )
+                        if ( version_ge( parser, 1, 2 ) )
+                        {
+                            /* with a node on this line it is not the anchor of a
+                               block collection */
+                            if ( props_have_content( YYCURSOR ) )
+                            {
+                                ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                            }
+                        }
+                        else
                         {
                             char *w = YYTOKEN + 1;
                             while ( w < YYCURSOR && ( isalnum( (unsigned char)*w ) || *w == '_' || *w == '-' ) ) w++;
@@ -1095,9 +1208,18 @@ CDELIMS             {   POP_LEVEL();
                             ? parser->version_minor : parser->default_minor;
                         if ( major == 1 && minor == 0 )
                             YYCURSOR--;
+                        else if ( version_ge( parser, 1, 2 ) && props_have_content( YYTOKEN + 1 ) )
+                        {
+                            ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        }
                         goto TransferMethod;
                     }
-"!"                 {   goto TransferMethod; }
+"!"                 {   if ( version_ge( parser, 1, 2 ) && props_have_content( YYTOKEN + 1 ) )
+                        {
+                            ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        }
+                        goto TransferMethod;
+                    }
 
 "'"                 {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl->anctag = 0;

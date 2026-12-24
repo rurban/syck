@@ -59,6 +59,8 @@ tests/test-parse.*
 tests/test-yts
 tests/test-yts.*
 tests/yts-stream
+tests/fuzz-yaml
+tests/afl/
 tests/test-yts-full
 tests/test-yts-full.*
 tests/yaml-test-suite/

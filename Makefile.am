@@ -11,7 +11,10 @@ EXTRA_DIST = m4/ax_append_compile_flags.m4 \
 	m4/ax_require_defined.m4
 dist_doc_DATA = README README.BYTECODE README.EXT ChangeLog TODO RELEASE AUTHORS
 
-.PHONY: ext ext-test ext-clean
+.PHONY: ext ext-test ext-clean fuzz
+# fuzz the parser with AFL++. See tests/Makefile.am
+fuzz:
+	$(MAKE) -C tests fuzz
 ext:
 	$(MAKE) -C ext/ruby
 	cd ext/php && phpize && ./configure --with-syck=$(prefix) && make

@@ -1,7 +1,7 @@
 use FindBin;
 BEGIN { push @INC, $FindBin::Bin }
 
-use TestYAML tests => 135;
+use TestYAML tests => 136;
 
 ok( YAML::Syck->VERSION, "YAML::Syck has a version and is loaded" );
 
@@ -253,13 +253,10 @@ is( Dump('oFF'),  "--- oFF\n" );     # invalid case
 is( Dump('nULL'), "--- nULL\n" );    # invalid case
 
 # RT 52432 - '... X'
-my $bad_hash        = { '... X' => '' };
-my $bad_hash_should = "--- \n... X: ''\n";
-TODO: {
-    local $TODO;
-    $TODO = "roundtrip is breaking for this right now: '$bad_hash_should'";
-    roundtrip($bad_hash);
-}
+# The key is quoted, not a document end marker
+my $bad_hash = { '... X' => '' };
+is( Dump($bad_hash), qq{--- \n"... X": ''\n} );
+is_deeply( Load( Dump($bad_hash) ), $bad_hash );
 
 is( Dump( { foo => "`bar" } ), qq{--- \nfoo: "`bar"\n}, 'RT 47944 - back quote is a reserved character' );
 

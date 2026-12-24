@@ -918,13 +918,8 @@ ps_write_double_quoted( SyckEmitter *e, int indent, const char *str, long len, i
 static void
 ps_write_block_hints( SyckEmitter *e, const char *str, long len )
 {
-    const char *end = str + len, *first = str;
-    /* the first line with content sets the indentation */
-    while ( first < end && ps_is_break( first, end ) )
-    {
-        first += ps_width( first, end );
-    }
-    if ( PS_IS_SPACE(first, end) )
+    const char *end = str + len;
+    if ( PS_IS_SPACE(str, end) || ps_is_break( str, end ) )
     {
         char hint[2] = { (char)( '0' + e->indent ), '\0' };
         ps_indicator( e, hint, 0, 0, 0 );
@@ -1228,7 +1223,7 @@ ps_emit( SyckEmitter *e, st_data_t n )
 
     if ( root )
     {
-        /* only the first document may start without the --- */
+        /* only the first document, or one after a ... may start without the --- */
         if ( ( e->doctype & syck_doctype_start ) || e->docs > 0 )
         {
             ps_indent( e, 0 );
@@ -1245,8 +1240,13 @@ ps_emit( SyckEmitter *e, st_data_t n )
         {
             ps_indicator( e, "...", 1, 0, 0 );
             ps_indent( e, 0 );
+            /* the next document may start without the --- again */
+            e->docs = 0;
         }
-        e->docs++;
+        else
+        {
+            e->docs++;
+        }
     }
 }
 
@@ -1591,6 +1591,13 @@ syck_scan_scalar( int req_width, const char *cursor, long len )
              ) )
     {
             flags |= SCAN_INDIC_S;
+    }
+
+    /* looks like a document end marker */
+    if ( len >= 3 && strncmp( cursor, "...", 3 ) == 0 &&
+         ( len == 3 || cursor[3] == ' ' || cursor[3] == '\t' || cursor[3] == '\n' ) )
+    {
+        flags |= SCAN_INDIC_S;
     }
 
     /* whitespace edges */

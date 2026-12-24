@@ -173,43 +173,6 @@
     }
 
 /*
- * Keep or chomp block?
- * * Use only in "ScalarBlock" section *
- */
-#define RETURN_YAML_BLOCK() \
-    { \
-        SyckNode *n = syck_alloc_str(); \
-        if ( ((SyckParser *)parser)->taguri_expansion == 1 ) \
-        { \
-            n->type_id = syck_taguri( YAML_DOMAIN, "str", 3 ); \
-        } \
-        else \
-        { \
-            n->type_id = syck_strndup( "str", 3 ); \
-        } \
-        n->data.str->ptr = qstr; \
-        n->data.str->len = qidx; \
-        if ( blockType == BLOCK_LIT ) { \
-            n->data.str->style = scalar_literal; \
-        } else { \
-            n->data.str->style = scalar_fold; \
-        } \
-        if ( qidx > 0 ) \
-        { \
-            if ( nlDoWhat != NL_KEEP ) \
-            { \
-                char *fc = n->data.str->ptr + n->data.str->len - 1; \
-                while ( fc >= n->data.str->ptr && is_newline( fc ) ) fc--; \
-                if ( nlDoWhat != NL_CHOMP && fc < n->data.str->ptr + n->data.str->len - 1 ) \
-                    fc += 1; \
-                n->data.str->len = fc - n->data.str->ptr + 1; \
-            } \
-        } \
-        sycklval->nodeData = n; \
-        return YAML_BLOCK; \
-    }
-
-/*
  * Handles newlines, calculates indent
  */
 #define GOBBLE_UP_YAML_INDENT( ict, start ) \
@@ -499,6 +462,196 @@ escape_seq( char ch )
 }
 
 /*
+ * The character n after the cursor, NUL at the end. Reads more into the
+ * buffer, which keeps the text from the token on.
+ */
+static char
+block_peek( SyckParser *parser, int n )
+{
+    if ( YYLIMIT - YYCURSOR <= n )
+    {
+        syck_parser_read( parser );
+    }
+    return YYCURSOR + n < YYLIMIT ? YYCURSOR[n] : '\0';
+}
+
+#define BLOCK_IS_EOL( c )  ( (c) == '\n' || (c) == '\0' || ( (c) == '\r' && block_peek( parser, 1 ) == '\n' ) )
+
+/* Over the line break at the cursor */
+static void
+block_skip_break( SyckParser *parser )
+{
+    if ( block_peek( parser, 0 ) == '\r' && block_peek( parser, 1 ) == '\n' )
+    {
+        YYCURSOR++;
+    }
+    if ( block_peek( parser, 0 ) == '\n' )
+    {
+        NEWLINE( YYCURSOR );
+        YYCURSOR++;
+    }
+}
+
+/*
+ * A literal or folded block scalar, from the end of its header on.
+ * The cursor is left at the line break before the next node.
+ */
+static int
+scan_block_scalar( SyckParser *parser, YYSTYPE *sycklval, int blockType, int nlDoWhat,
+                   int forceIndent, int parentIndent )
+{
+    int qidx = 0;
+    int qcapa = 100;
+    char *qstr = S_ALLOC_N( char, qcapa );
+    /* the indentation of the content, once known */
+    int indent = forceIndent > 0 ? ( parentIndent > 0 ? parentIndent : 0 ) + forceIndent : -1;
+    /* the most spaces of the empty lines before the content */
+    int max_empty = 0;
+    /* the line breaks since the last line with content */
+    int breaks = 0;
+    int has_content = 0, prev_blank = 0;
+    SyckNode *n;
+    char c;
+
+    qstr[0] = '\0';
+    YYTOKEN = YYCURSOR;
+
+    /* Only a comment may follow the header */
+    while ( ( c = block_peek( parser, 0 ) ) == ' ' || c == '\t' )
+    {
+        YYCURSOR++;
+    }
+    if ( c == '#' )
+    {
+        while ( ( c = block_peek( parser, 0 ) ), !BLOCK_IS_EOL( c ) )
+        {
+            YYCURSOR++;
+            YYTOKEN = YYCURSOR;
+        }
+    }
+    else if ( !BLOCK_IS_EOL( c ) )
+    {
+        S_FREE( qstr );
+        return YAML_INVALID;
+    }
+    /* at the line break of the header, or of the last line with content */
+    YYTOKEN = YYCURSOR;
+
+    while ( block_peek( parser, 0 ) != '\0' )
+    {
+        int ind = 0, blank;
+
+        block_skip_break( parser );
+        while ( ( indent < 0 || ind < indent ) && block_peek( parser, 0 ) == ' ' )
+        {
+            YYCURSOR++;
+            ind++;
+        }
+        c = block_peek( parser, 0 );
+        if ( c == '\0' )
+        {
+            break;
+        }
+        if ( BLOCK_IS_EOL( c ) )
+        {
+            /* an empty line */
+            if ( !has_content && ind > max_empty ) max_empty = ind;
+            breaks++;
+            continue;
+        }
+        if ( indent < 0 )
+        {
+            /* the first line with content sets the indentation */
+            if ( ind <= parentIndent )
+            {
+                break;
+            }
+            if ( max_empty > ind && version_ge( parser, 1, 1 ) )
+            {
+                S_FREE( qstr );
+                return YAML_INVALID;
+            }
+            indent = ind;
+        }
+        else if ( ind < indent )
+        {
+            /* less indented, the next node */
+            break;
+        }
+        if ( ind == 0 && ( c == '-' || c == '.' ) &&
+             block_peek( parser, 1 ) == c && block_peek( parser, 2 ) == c &&
+             ( ( c = block_peek( parser, 3 ) ) == ' ' || c == '\t' || BLOCK_IS_EOL( c ) ) )
+        {
+            /* a document marker */
+            break;
+        }
+
+        /* A line with content. Lines starting with white space are not folded */
+        c = block_peek( parser, 0 );
+        blank = ( c == ' ' || c == '\t' );
+        if ( !has_content || blockType == BLOCK_LIT || prev_blank || blank )
+        {
+            while ( breaks-- > 0 )
+            {
+                QUOTECAT(qstr, qcapa, qidx, '\n');
+            }
+        }
+        else if ( breaks == 1 )
+        {
+            QUOTECAT(qstr, qcapa, qidx, ' ');
+        }
+        else
+        {
+            while ( --breaks > 0 )
+            {
+                QUOTECAT(qstr, qcapa, qidx, '\n');
+            }
+        }
+        while ( ( c = block_peek( parser, 0 ) ), !BLOCK_IS_EOL( c ) )
+        {
+            QUOTECAT(qstr, qcapa, qidx, c);
+            YYCURSOR++;
+            YYTOKEN = YYCURSOR;
+        }
+        has_content = 1;
+        prev_blank = blank;
+        /* the line break of this line */
+        YYTOKEN = YYCURSOR;
+        breaks = ( c == '\0' ) ? 0 : 1;
+    }
+
+    /* Chomping: strip all, clip to one, or keep all of the last line breaks */
+    if ( nlDoWhat == NL_KEEP )
+    {
+        while ( breaks-- > 0 )
+        {
+            QUOTECAT(qstr, qcapa, qidx, '\n');
+        }
+    }
+    else if ( nlDoWhat != NL_CHOMP && has_content && breaks > 0 )
+    {
+        QUOTECAT(qstr, qcapa, qidx, '\n');
+    }
+    /* back to the line break before the next node */
+    YYCURSOR = YYTOKEN;
+
+    n = syck_alloc_str();
+    if ( parser->taguri_expansion == 1 )
+    {
+        n->type_id = syck_taguri( YAML_DOMAIN, "str", 3 );
+    }
+    else
+    {
+        n->type_id = syck_strndup( "str", 3 );
+    }
+    n->data.str->ptr = qstr;
+    n->data.str->len = qidx;
+    n->data.str->style = blockType == BLOCK_LIT ? scalar_literal : scalar_fold;
+    sycklval->nodeData = n;
+    return YAML_BLOCK;
+}
+
+/*
  * My own re-entrant sycklex() using re2c.
  * You really get used to the limited regexp.
  * It's really nice to not rely on backtracking and such.
@@ -564,7 +717,7 @@ LF = ( "\n" | "\r\n" ) ;
 SPC = " " ;
 TAB = "\t" ;
 SPCTAB = ( SPC | TAB ) ;
-ENDSPC = ( SPC+ | LF ) ;
+ENDSPC = ( SPCTAB+ | LF ) ;
 YINDENT = LF ( SPC | LF )* ;
 NULL = [\000] ;
 ANY = [\001-\377] ;
@@ -620,6 +773,12 @@ Header:
                         }
                         if ( lvl->status == syck_lvl_header )
                         {
+                            /* only a comment may follow */
+                            if ( !is_newline( YYCURSOR - 1 ) && *YYCURSOR != '#' &&
+                                 *YYCURSOR != '\0' && !is_newline( YYCURSOR ) )
+                            {
+                                return YAML_INVALID;
+                            }
                             goto Header;
                         }
                         else
@@ -948,7 +1107,8 @@ CDELIMS             {   POP_LEVEL();
                         lvl->anctag = 0;
                         goto DoubleQuote; }
 
-YBLOCK              {   lvl->anctag = 0;
+YBLOCK              {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        lvl->anctag = 0;
                         if ( is_newline( YYCURSOR - 1 ) )
                         {
                             YYCURSOR--;
@@ -1031,9 +1191,18 @@ Plain3:
 /*!re2c
 
 QFOLD               {   int indt_len;
+                        const int in_flow = ( plvl->status == syck_lvl_iseq ||
+                                              plvl->status == syck_lvl_imap );
                         FOLD_LINES( nl_count, indt_len );
 
-                        if ( indt_len <= parentIndent )
+                        /* less indented, but not in a flow collection */
+                        if ( ( !in_flow || indt_len < 0 ) && indt_len <= parentIndent )
+                        {
+                            nl_count = 0;
+                            RETURN_IMPLICIT();
+                        }
+                        /* a document marker ends it */
+                        if ( indt_len == 0 && IS_DOC_MARKER( YYCURSOR ) )
                         {
                             nl_count = 0;
                             RETURN_IMPLICIT();
@@ -1095,7 +1264,7 @@ ISEQC               {   if ( plvl->status != syck_lvl_iseq )
                         RETURN_IMPLICIT();
                     }
 
-" #"                {   eat_comments( parser );
+SPCTAB "#"          {   eat_comments( parser );
                         RETURN_IMPLICIT();
                     }
 
@@ -1479,16 +1648,22 @@ ANY                 {   QUOTECAT(qstr, qcapa, qidx, *(YYCURSOR - 1));
 
 ScalarBlock:
     {
-        int qidx = 0;
-        int qcapa = 100;
-        char *qstr = S_ALLOC_N( char, qcapa );
         int blockType = 0;
         int nlDoWhat = 0;
-        int lastIndent = 0;
         int forceIndent = -1;
         char *yyt = YYTOKEN;
         SyckLevel *lvl = CURRENT_LEVEL();
-        int parentIndent = -1;
+        /* The indentation of the parent, from the indicator */
+        int parentIndent = lvl->spaces;
+        if ( lvl->status == syck_lvl_seq ||
+             ( parentIndent == yyt - YYLINEPTR && lvl->status != syck_lvl_map ) )
+        {
+            parentIndent = ( lvl - 1 )->spaces;
+        }
+        if ( parser->lvl_idx == 2 && lvl->status == syck_lvl_doc )
+        {
+            parentIndent = -1;
+        }
 
         switch ( *yyt )
         {
@@ -1507,156 +1682,12 @@ ScalarBlock:
             {
                 nlDoWhat = NL_KEEP;
             }
-            else if ( isdigit( *yyt ) )
+            else if ( isdigit( (unsigned char)*yyt ) && forceIndent < 0 )
             {
                 forceIndent = strtol( yyt, NULL, 10 );
             }
         }
-
-        qstr[0] = '\0';
-        YYTOKEN = YYCURSOR;
-
-ScalarBlock2:
-        YYTOKEN = YYCURSOR;
-
-/*!re2c
-
-YINDENT             {   char *pacer;
-                        char *tok = YYTOKEN;
-                        int indt_len = 0, fold_nl = 0, nl_begin = 0;
-                        int nl_count = 0;
-                        GOBBLE_UP_YAML_INDENT( indt_len, tok );
-                        lvl = CURRENT_LEVEL();
-
-                        if ( lvl->status != syck_lvl_block )
-                        {
-                            GET_TRUE_YAML_INDENT(parentIndent);
-                            if ( forceIndent > 0 ) forceIndent += parentIndent;
-                            if ( indt_len > parentIndent )
-                            {
-                                int new_spaces = forceIndent > 0 ? forceIndent : indt_len;
-                                ADD_LEVEL( new_spaces, syck_lvl_block );
-                                lastIndent = indt_len - new_spaces;
-                                nl_begin = 1;
-                                lvl = CURRENT_LEVEL();
-                            }
-                            else
-                            {
-                                YYCURSOR = YYTOKEN;
-                                RETURN_YAML_BLOCK();
-                            }
-                        }
-
-                        /*
-                         * Fold only in the event of two lines being on the leftmost
-                         * indentation.
-                         */
-                        if ( blockType == BLOCK_FOLD && lastIndent == 0 && ( indt_len - lvl->spaces ) == 0 )
-                        {
-                            fold_nl = 1;
-                        }
-
-                        pacer = YYTOKEN;
-                        while ( pacer < YYCURSOR )
-                        {
-                            int nl_len = newline_len( pacer++ );
-                            if ( nl_len )
-                            {
-                                nl_count++;
-                                pacer += nl_len - 1;
-                            }
-                        }
-
-                        if ( fold_nl == 1 || nl_begin == 1 )
-                        {
-                            nl_count--;
-                        }
-
-                        if ( nl_count < 1 && nl_begin == 0 )
-                        {
-                            QUOTECAT(qstr, qcapa, qidx, ' ');
-                        }
-                        else
-                        {
-                            int i;
-                            for ( i = 0; i < nl_count; i++ )
-                            {
-                                QUOTECAT(qstr, qcapa, qidx, '\n');
-                            }
-                        }
-
-                        lastIndent = indt_len - lvl->spaces;
-                        YYCURSOR -= lastIndent;
-
-                        if ( indt_len < lvl->spaces )
-                        {
-                            POP_LEVEL();
-                            YYCURSOR = YYTOKEN;
-                            RETURN_YAML_BLOCK();
-                        }
-                        goto ScalarBlock2;
-                    }
-
-
-"#"                 {   lvl = CURRENT_LEVEL();
-                        if ( lvl->status != syck_lvl_block )
-                        {
-                            eat_comments( parser );
-                            YYTOKEN = YYCURSOR;
-                        }
-                        else
-                        {
-                            QUOTECAT(qstr, qcapa, qidx, *YYTOKEN);
-                        }
-                        goto ScalarBlock2;
-                    }
-
-
-NULL                {   YYCURSOR--;
-                        POP_LEVEL();
-                        RETURN_YAML_BLOCK();
-                    }
-
-"---" ENDSPC        {   if ( YYTOKEN == YYLINEPTR )
-                        {
-                            if ( blockType == BLOCK_FOLD && qidx > 0 )
-                            {
-                                qidx -= 1;
-                            }
-                            QUOTECAT(qstr, qcapa, qidx, '\n');
-                            POP_LEVEL();
-                            YYCURSOR = YYTOKEN;
-                            RETURN_YAML_BLOCK();
-                        }
-                        else
-                        {
-                            QUOTECAT(qstr, qcapa, qidx, *YYTOKEN);
-                            YYCURSOR = YYTOKEN + 1;
-                            goto ScalarBlock2;
-                        }
-                    }
-
-VERSION_DIR ENDSPC  {   /* a directive ends the block, the header reads it then */
-                        if ( YYTOKEN == YYLINEPTR )
-                        {
-                            POP_LEVEL();
-                            YYCURSOR = YYTOKEN;
-                            RETURN_YAML_BLOCK();
-                        }
-                        else
-                        {
-                            QUOTECAT(qstr, qcapa, qidx, *YYTOKEN);
-                            YYCURSOR = YYTOKEN + 1;
-                            goto ScalarBlock2;
-                        }
-                    }
-
-ANY                 {   QUOTECAT(qstr, qcapa, qidx, *YYTOKEN);
-                        goto ScalarBlock2;
-                    }
-
-
-*/
+        return scan_block_scalar( parser, sycklval, blockType, nlDoWhat, forceIndent, parentIndent );
     }
 
     return 0;

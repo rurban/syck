@@ -504,6 +504,8 @@ static void yts_emitter_handler(SyckEmitter *emitter, st_data_t data) {
 struct open_nodes {
   SYMID *ids;
   int count, capa;
+  /* the parser reports an empty stream after an error at the start of a document */
+  int errors;
 };
 
 static void open_nodes_remove(struct open_nodes *open, SYMID id) {
@@ -565,7 +567,8 @@ static void emit_doc_events(CuString *ev, SyckParser *p,
 }
 
 static void yts_parser_error_handler(SyckParser *p, const char *msg) {
-  // ignore all errors when we know it should fail
+  struct open_nodes *open = (struct open_nodes *)p->bonus;
+  open->errors++;
   fprintf(stderr, "Error at [Line %d, Col %ld]: %s\n",
         p->linect,
         p->cursor - p->lineptr,
@@ -580,7 +583,7 @@ void test_yaml_and_stream(CuString *cs, const char *yaml, CuString *ev,
     SyckEmitter *emitter = syck_new_emitter();
     TestNode *ystream = S_ALLOC_N(TestNode, 1);
     unsigned *doctypes = S_ALLOC_N(unsigned, 1);
-    struct open_nodes open = {NULL, 0, 0};
+    struct open_nodes open = {NULL, 0, 0, 0};
     struct yts_out out = {cs, {NULL, 0, 0}};
     int doc_ct = 0;
     int failed = 0;
@@ -591,10 +594,8 @@ void test_yaml_and_stream(CuString *cs, const char *yaml, CuString *ev,
     syck_parser_str_auto(parser, yaml, NULL);
     syck_parser_handler(parser, syck_event_handler);
     parser->bonus = &open;
-    if (should_fail)
-      syck_parser_error_handler(parser, yts_parser_error_handler);
-    else
-      syck_parser_error_handler(parser, NULL);
+    (void)should_fail;
+    syck_parser_error_handler(parser, yts_parser_error_handler);
     syck_parser_implicit_typing(parser, 1);
     syck_parser_taguri_expansion(parser, 1);
 
@@ -607,6 +608,13 @@ void test_yaml_and_stream(CuString *cs, const char *yaml, CuString *ev,
 
         open.count = 0;
         oid = syck_parse(parser); // ie root node
+        if (open.errors) {
+            /* the nodes so far */
+            if (open.count)
+                emit_doc_events(ev, parser, &open, 0);
+            failed = 1;
+            break;
+        }
         if (parser->eof == 1) // no more docs
             break;
         /* no document without any node */

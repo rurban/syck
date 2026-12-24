@@ -275,6 +275,21 @@
 #define IS_SEQ_ENTRY( ptr )  ( *(ptr) == '-' && IS_BLANK_OR_EOL( (ptr) + 1 ) )
 #define IS_VALUE_IND( ptr )  ( *(ptr) == ':' && IS_BLANK_OR_EOL( (ptr) + 1 ) )
 
+/* A quoted scalar over more lines is no implicit key of a block mapping */
+#define CHECK_MULTILINE_KEY() \
+    if ( multiline && !in_flow && version_ge( parser, 1, 1 ) ) \
+    { \
+        const char *kp = YYCURSOR; \
+        while ( *kp == ' ' || *kp == '\t' ) kp++; \
+        if ( IS_VALUE_IND( kp ) ) \
+        { \
+            QUOTE_INVALID(); \
+        } \
+    }
+
+/* Internal: the line did end after a possible key in a flow sequence */
+#define YAML_KEYBREAK   2
+
 /* An anchor or tag */
 #define IS_PROPERTY( tok ) \
     ( (tok) == YAML_ANCHOR || (tok) == YAML_TRANSFER || (tok) == YAML_TAGURI || (tok) == YAML_ITRANSFER )
@@ -971,7 +986,37 @@ YINDENT             {   /* Isolate spaces */
                                must be on one line. See the ":" below */
                             if ( lvl->status == syck_lvl_iseq )
                             {
-                                parser->last_token = 0;
+                                const int t = parser->last_token;
+                                parser->last_token = ( t == YAML_PLAIN || t == '"' || t == ']' ||
+                                                       t == '}' || t == YAML_ALIAS ) ? YAML_KEYBREAK : 0;
+                            }
+                            /* no document markers in a flow collection */
+                            if ( indt_len == 0 && IS_DOC_MARKER( YYCURSOR ) )
+                            {
+                                return YAML_INVALID;
+                            }
+                            /* and indented more than its block parent, but for the closing bracket */
+                            if ( indt_len >= 0 && *YYCURSOR != ']' && *YYCURSOR != '}' &&
+                                 version_ge( parser, 1, 1 ) )
+                            {
+                                SyckLevel *blk = lvl;
+                                int parentIndent;
+                                while ( blk > parser->levels &&
+                                        ( blk->status == syck_lvl_iseq || blk->status == syck_lvl_imap ) ) blk--;
+                                parentIndent = blk->spaces;
+                                if ( blk > parser->levels && ( blk->status == syck_lvl_seq ||
+                                     ( blk->status == syck_lvl_doc && blk - parser->levels > 1 ) ) )
+                                {
+                                    parentIndent = ( blk - 1 )->spaces;
+                                }
+                                if ( blk->status == syck_lvl_doc && blk - parser->levels <= 1 )
+                                {
+                                    parentIndent = -1;
+                                }
+                                if ( indt_len <= parentIndent )
+                                {
+                                    return YAML_INVALID;
+                                }
                             }
                             goto Document;
                         }
@@ -995,9 +1040,19 @@ YINDENT             {   /* Isolate spaces */
                          * The properties of the root node on their own line: the
                          * node follows on the next lines, at their indentation.
                          */
-                        if ( parser->lvl_idx == 1 && indt_len >= 0 && IS_PROPERTY( parser->last_token ) )
+                        if ( parser->lvl_idx == 1 && indt_len >= 0 &&
+                             ( IS_PROPERTY( parser->last_token ) || parser->last_token == YAML_DOCSEP ) )
                         {
                             doc_level = indt_len;
+                            goto Document;
+                        }
+
+                        /* Also a block scalar after its properties on a line of their own */
+                        if ( parser->lvl_idx > 1 && IS_PROPERTY( parser->last_token ) &&
+                             ( *YYCURSOR == '|' || *YYCURSOR == '>' ) &&
+                             indt_len <= lvl->spaces && indt_len > ( lvl - 1 )->spaces )
+                        {
+                            lvl->spaces = indt_len;
                             goto Document;
                         }
 
@@ -1057,6 +1112,8 @@ ISEQO               {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl = CURRENT_LEVEL();
                         lvl->anctag = 0;
                         ADD_LEVEL(lvl->spaces + 1, syck_lvl_iseq);
+                        /* the line it starts on */
+                        CURRENT_LEVEL()->ncount = YYLINE;
                         return YYTOKEN[0];
                     }
 
@@ -1064,14 +1121,28 @@ IMAPO               {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl = CURRENT_LEVEL();
                         lvl->anctag = 0;
                         ADD_LEVEL(lvl->spaces + 1, syck_lvl_imap);
+                        CURRENT_LEVEL()->ncount = YYLINE;
                         return YYTOKEN[0];
                     }
 
-CDELIMS             {   POP_LEVEL();
+CDELIMS             {   const int lines = ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap )
+                            && lvl->ncount != (int)YYLINE;
+                        POP_LEVEL();
                         /* a comment needs a space before */
                         if ( *YYCURSOR == '#' )
                         {
                             return YAML_INVALID;
+                        }
+                        /* an implicit key of a block mapping must be on one line */
+                        lvl = CURRENT_LEVEL();
+                        if ( lines && lvl->status != syck_lvl_iseq && lvl->status != syck_lvl_imap )
+                        {
+                            const char *p = YYCURSOR;
+                            while ( *p == ' ' || *p == '\t' ) p++;
+                            if ( IS_VALUE_IND( p ) )
+                            {
+                                return YAML_INVALID;
+                            }
                         }
                         return YYTOKEN[0];
                     }
@@ -1096,6 +1167,12 @@ CDELIMS             {   POP_LEVEL();
                         {
                             return YYTOKEN[0];
                         }
+                        /* nor before the next entry: "{key:, a: b}" */
+                        if ( ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap ) &&
+                             ( *YYCURSOR == ',' || *YYCURSOR == ']' || *YYCURSOR == '}' ) )
+                        {
+                            return YYTOKEN[0];
+                        }
                         ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         lvl->anctag = 0;
                         goto Plain;
@@ -1103,9 +1180,23 @@ CDELIMS             {   POP_LEVEL();
 
 [:,] ENDSPC         {   if ( *YYTOKEN == ':' && lvl->status != syck_lvl_imap && lvl->status != syck_lvl_iseq )
                         {
+                            /* A block mapping does not start on the line of the --- */
+                            if ( lvl->status != syck_lvl_map && version_ge( parser, 1, 2 ) &&
+                                 YYLINEPTR >= parser->buffer &&
+                                 YYLINEPTR <= YYTOKEN - 4 && strncmp( YYLINEPTR, "---", 3 ) == 0 &&
+                                 ( YYLINEPTR[3] == ' ' || YYLINEPTR[3] == '\t' ) )
+                            {
+                                return YAML_INVALID;
+                            }
                             lvl->status = syck_lvl_map;
                             /* the value of the explicit key */
                             lvl->ncount = 0;
+                        }
+                        /* the key of a single pair in a flow sequence is on one line */
+                        if ( *YYTOKEN == ':' && lvl->status == syck_lvl_iseq &&
+                             parser->last_token == YAML_KEYBREAK && version_ge( parser, 1, 1 ) )
+                        {
+                            return YAML_INVALID;
                         }
                         lvl->anctag = 0;
                         YYPOS(1);
@@ -1121,6 +1212,20 @@ CDELIMS             {   POP_LEVEL();
                                 return '?';
                             }
                             if ( version_ge( parser, 1, 1 ) )
+                            {
+                                return YAML_INVALID;
+                            }
+                        }
+                        /* A block sequence does not start after a key or a property
+                           on the same line */
+                        if ( *YYTOKEN == '-' && version_ge( parser, 1, 1 ) &&
+                             ( parser->last_token == ':' || IS_PROPERTY( parser->last_token ) ) )
+                        {
+                            /* but after the - ? : indicators */
+                            const char *bp = YYTOKEN;
+                            while ( bp > YYLINEPTR && bp > parser->buffer &&
+                                    strchr( " \t-?:", bp[-1] ) != NULL ) bp--;
+                            if ( bp > YYLINEPTR && bp > parser->buffer )
                             {
                                 return YAML_INVALID;
                             }
@@ -1238,8 +1343,25 @@ YBLOCK              {   ENSURE_YAML_IOPEN(lvl, doc_level, 1);
                         goto ScalarBlock;
                     }
 
-"#"                 {   eat_comments( parser );
+"#"                 {   /* a comment needs white space before */
+                        if ( YYTOKEN > YYLINEPTR && YYTOKEN > parser->buffer &&
+                             YYTOKEN[-1] != ' ' && YYTOKEN[-1] != '\t' && version_ge( parser, 1, 1 ) )
+                        {
+                            return YAML_INVALID;
+                        }
+                        eat_comments( parser );
                         goto Document;
+                    }
+
+[>|] [-+0-9]* "#"   {   /* also after a block scalar header */
+                        if ( version_ge( parser, 1, 1 ) )
+                        {
+                            return YAML_INVALID;
+                        }
+                        YYPOS(1);
+                        ENSURE_YAML_IOPEN(lvl, doc_level, 1);
+                        lvl->anctag = 0;
+                        goto Plain;
                     }
 
 SPCTAB+             {   goto Document; }
@@ -1252,6 +1374,13 @@ NULL                {   ENSURE_YAML_IEND(lvl, -1);
 ANY                 {   if ( IS_BOM( YYTOKEN ) )
                         {
                             /* not inside a document */
+                            return YAML_INVALID;
+                        }
+                        /* a single dash is no plain scalar in a flow collection */
+                        if ( *YYTOKEN == '-' && ( *YYCURSOR == ',' || *YYCURSOR == ']' || *YYCURSOR == '}' ) &&
+                             ( lvl->status == syck_lvl_iseq || lvl->status == syck_lvl_imap ) &&
+                             version_ge( parser, 1, 1 ) )
+                        {
                             return YAML_INVALID;
                         }
                         ENSURE_YAML_IOPEN(lvl, doc_level, 1);
@@ -1350,7 +1479,24 @@ ALLX                {
                             syckerror( parser, "syntax error" );
                             return 0;
                         }
+                        /* nor as the key of a single pair in a flow sequence, but an explicit one */
+                        if ( nl_count && plvl->status == syck_lvl_iseq && parser->last_token != '?' &&
+                             version_ge( parser, 1, 1 ) )
+                        {
+                            S_FREE( qstr );
+                            return YAML_INVALID;
+                        }
                         RETURN_IMPLICIT();
+                    }
+
+":" [,\]}]          {   /* the value is omitted in a flow collection */
+                        if ( plvl->status == syck_lvl_iseq || plvl->status == syck_lvl_imap )
+                        {
+                            RETURN_IMPLICIT();
+                        }
+                        YYCURSOR--;
+                        QUOTECATS(qstr, qcapa, qidx, YYTOKEN, YYCURSOR - YYTOKEN);
+                        goto Plain2;
                     }
 
 "," ENDSPC?         {   if ( plvl->status != syck_lvl_iseq && plvl->status != syck_lvl_imap )
@@ -1415,6 +1561,7 @@ SingleQuote:
         int qcapa = 100;
         char *qstr = S_ALLOC_N( char, qcapa );
         int parentIndent;
+        int multiline = 0;
         const int in_flow = ( CURRENT_LEVEL()->status == syck_lvl_iseq ||
                               CURRENT_LEVEL()->status == syck_lvl_imap );
 
@@ -1443,6 +1590,7 @@ QFOLD               {   int indt_len;
                             ADD_LEVEL( indt_len, syck_lvl_str );
                         }
                         FOLD_CAT( nl_count );
+                        multiline = 1;
                         goto SingleQuote2;
                     }
 
@@ -1456,7 +1604,9 @@ NULL                {   /* not closed */
                     }
 
 "'"                 {   SyckLevel *lvl;
-                        SyckNode *n = syck_alloc_str();
+                        SyckNode *n;
+                        CHECK_MULTILINE_KEY();
+                        n = syck_alloc_str();
                         lvl = CURRENT_LEVEL();
 
                         if ( lvl->status == syck_lvl_str )
@@ -1494,6 +1644,7 @@ DoubleQuote:
         int qcapa = 100;
         char *qstr = S_ALLOC_N( char, qcapa );
         int parentIndent;
+        int multiline = 0;
         const int in_flow = ( CURRENT_LEVEL()->status == syck_lvl_iseq ||
                               CURRENT_LEVEL()->status == syck_lvl_imap );
 
@@ -1527,6 +1678,7 @@ QFOLD               {   int indt_len;
                             FOLD_CAT( nl_count );
                         }
                         keep_nl = 1;
+                        multiline = 1;
                         goto DoubleQuote2;
                     }
 
@@ -1625,7 +1777,9 @@ NULL                {   /* not closed */
                     }
 
 "\""                {   SyckLevel *lvl;
-                        SyckNode *n = syck_alloc_str();
+                        SyckNode *n;
+                        CHECK_MULTILINE_KEY();
+                        n = syck_alloc_str();
                         lvl = CURRENT_LEVEL();
 
                         if ( lvl->status == syck_lvl_str )

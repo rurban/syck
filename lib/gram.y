@@ -18,6 +18,15 @@
 
 void apply_seq_in_map( SyckParser *parser, SyckNode *n );
 
+/* A node has one anchor only, and an alias none. Since YAML 1.1 */
+#define CHECK_ANCHOR(name, node) \
+        if ( (node)->anchor != NULL && syck_parser_version_ge( (SyckParser *)parser, 1, 1 ) ) \
+        { \
+            syck_free_name( name ); \
+            syckerror( (SyckParser *)parser, "syntax error" ); \
+            YYABORT; \
+        }
+
 #define NULL_NODE(parser, node) \
         SyckNode *node = syck_new_str( "", scalar_plain ); \
         if ( ((SyckParser *)parser)->taguri_expansion == 1 ) \
@@ -45,6 +54,7 @@ void apply_seq_in_map( SyckParser *parser, SyckNode *n );
 %type <nodeData>    implicit_seq inline_seq implicit_map inline_map inline_seq_atom inline_map_atom
 %type <nodeData>    top_imp_seq in_implicit_seq in_inline_seq basic_mapping complex_key complex_value
 %type <nodeData>    top_imp_map in_implicit_map in_inline_map complex_mapping
+%type <nodeData>    empty_key flow_key flow_pair
 
 %left               '-' ':'
 %left               '[' ']' '{' '}' ',' '?'
@@ -198,6 +208,7 @@ word_rep    : YAML_TRANSFER word_rep
             }
             | YAML_ANCHOR word_rep
             {
+               CHECK_ANCHOR( $1, $2 );
                $$ = syck_hdlr_add_anchor( (SyckParser *)parser, $1, $2 );
             }
             | YAML_ALIAS
@@ -335,7 +346,12 @@ in_inline_seq   : inline_seq_atom
                 ;
 
 inline_seq_atom : atoms
-                | basic_mapping
+                | flow_pair
+                {
+                    /* a single pair */
+                    $$ = $1;
+                    $$->data.pairs->style = map_inline;
+                }
                 ;
 
 /*
@@ -386,6 +402,68 @@ top_imp_map     : YAML_TRANSFER indent_sep in_implicit_map
 complex_key     : word_rep
                 | '?' atom_or_empty
                 {
+                    $$ = $2;
+                }
+                | empty_key
+                | flow_key
+                ;
+
+/* Only an anchor or a tag as key, the null */
+empty_key       : YAML_ANCHOR
+                {
+                    NULL_NODE( parser, n );
+                    $$ = syck_hdlr_add_anchor( (SyckParser *)parser, $1, n );
+                }
+                | YAML_TRANSFER
+                {
+                    NULL_NODE( parser, n );
+                    syck_add_transfer( $1, n, ((SyckParser *)parser)->taguri_expansion );
+                    $$ = n;
+                }
+                | YAML_TAGURI
+                {
+                    NULL_NODE( parser, n );
+                    syck_add_transfer( $1, n, 0 );
+                    $$ = n;
+                }
+                | YAML_ITRANSFER
+                {
+                    NULL_NODE( parser, n );
+                    (void)$1;
+                    syck_set_nonspecific_tag( (SyckParser *)parser, n );
+                    $$ = n;
+                }
+                | YAML_ANCHOR empty_key
+                {
+                    $$ = syck_hdlr_add_anchor( (SyckParser *)parser, $1, $2 );
+                }
+                | YAML_TRANSFER empty_key
+                {
+                    syck_add_transfer( $1, $2, ((SyckParser *)parser)->taguri_expansion );
+                    $$ = $2;
+                }
+                | YAML_TAGURI empty_key
+                {
+                    syck_add_transfer( $1, $2, 0 );
+                    $$ = $2;
+                }
+                ;
+
+/* A flow collection as implicit key */
+flow_key        : inline_seq
+                | inline_map
+                | YAML_ANCHOR flow_key
+                {
+                    $$ = syck_hdlr_add_anchor( (SyckParser *)parser, $1, $2 );
+                }
+                | YAML_TRANSFER flow_key
+                {
+                    syck_add_transfer( $1, $2, ((SyckParser *)parser)->taguri_expansion );
+                    $$ = $2;
+                }
+                | YAML_TAGURI flow_key
+                {
+                    syck_add_transfer( $1, $2, 0 );
                     $$ = $2;
                 }
                 ;
@@ -460,6 +538,43 @@ basic_mapping	: atoms ':' atom_or_empty
                         syck_hdlr_add_node( (SyckParser *)parser, $1 ),
                         syck_hdlr_add_node( (SyckParser *)parser, $3 ) );
                 }
+                | empty_key ':' atom_or_empty
+                {
+                    $$ = syck_new_map(
+                        syck_hdlr_add_node( (SyckParser *)parser, $1 ),
+                        syck_hdlr_add_node( (SyckParser *)parser, $3 ) );
+                }
+                ;
+
+/* The pairs of flow collections: also with an explicit key, or without a key or value */
+flow_pair       : basic_mapping
+                | '?' basic_mapping
+                {
+                    $$ = $2;
+                }
+                | '?' atoms
+                {
+                    SYMID key = syck_hdlr_add_node( (SyckParser *)parser, $2 );
+                    NULL_NODE( parser, n );
+                    $$ = syck_new_map( key, syck_hdlr_add_node( (SyckParser *)parser, n ) );
+                }
+                | '?'
+                {
+                    NULL_NODE( parser, k );
+                    {
+                        SYMID key = syck_hdlr_add_node( (SyckParser *)parser, k );
+                        NULL_NODE( parser, n );
+                        $$ = syck_new_map( key, syck_hdlr_add_node( (SyckParser *)parser, n ) );
+                    }
+                }
+                | ':' atom_or_empty
+                {
+                    NULL_NODE( parser, k );
+                    {
+                        SYMID key = syck_hdlr_add_node( (SyckParser *)parser, k );
+                        $$ = syck_new_map( key, syck_hdlr_add_node( (SyckParser *)parser, $2 ) );
+                    }
+                }
                 ;
 
 inline_map	: '{' in_inline_map '}'
@@ -491,12 +606,11 @@ in_inline_map	: inline_map_atom
 
 inline_map_atom : atoms
                 {
+                    SYMID key = syck_hdlr_add_node( (SyckParser *)parser, $1 );
                     NULL_NODE( parser, n );
-                    $$ = syck_new_map(
-                        syck_hdlr_add_node( (SyckParser *)parser, $1 ),
-                        syck_hdlr_add_node( (SyckParser *)parser, n ) );
+                    $$ = syck_new_map( key, syck_hdlr_add_node( (SyckParser *)parser, n ) );
                 }
-                | basic_mapping
+                | flow_pair
                 ;
 
 %%

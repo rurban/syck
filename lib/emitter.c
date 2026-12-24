@@ -1049,6 +1049,7 @@ ps_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style style,
     SyckLevel *lvl = syck_emitter_current_level( e );
     SyckLevel *parent = syck_emitter_parent_level( e );
     const int key = PS_KEY(e, parent);
+    const enum scalar_style orig_style = style;
     int simple_key = 0;
     int indent = lvl->spaces < 0 ? e->indent : lvl->spaces + e->indent;
     struct ps_scalar a;
@@ -1103,6 +1104,18 @@ ps_emit_scalar( SyckEmitter *e, const char *tag, enum scalar_style style,
         }
     }
 
+    /* an empty plain key is not written, with a space after its properties */
+    if ( simple_key && len == 0 && style == scalar_1quote &&
+         ( orig_style == scalar_plain || orig_style == scalar_none ) )
+    {
+        const int props = ( lvl->anchor != NULL || lvl->tag != NULL );
+        ps_properties( e, lvl );
+        if ( props )
+        {
+            ps_put( e, " ", 1 );
+        }
+        return;
+    }
     ps_properties( e, lvl );
     switch ( style )
     {

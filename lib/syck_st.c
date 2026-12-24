@@ -99,13 +99,14 @@ strhash(const void *arg)
     hash_PeRlHaSh ^= (hash_PeRlHaSh >> 11);
     return (hash_PeRlHaSh + (hash_PeRlHaSh << 15));
 #else
-    int val = 0;
+    /* unsigned, it may overflow */
+    unsigned int val = 0;
 
     while ((c = *string++) != '\0') {
-	val = val*997 + c;
+	val = val*997 + (unsigned int)c;
     }
 
-    return val + (val>>5);
+    return (int)(val + (val>>5));
 #endif
 }
 

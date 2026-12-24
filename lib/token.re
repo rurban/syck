@@ -199,7 +199,7 @@
             if ( nlDoWhat != NL_KEEP ) \
             { \
                 char *fc = n->data.str->ptr + n->data.str->len - 1; \
-                while ( is_newline( fc ) ) fc--; \
+                while ( fc >= n->data.str->ptr && is_newline( fc ) ) fc--; \
                 if ( nlDoWhat != NL_CHOMP && fc < n->data.str->ptr + n->data.str->len - 1 ) \
                     fc += 1; \
                 n->data.str->len = fc - n->data.str->ptr + 1; \
@@ -1047,6 +1047,8 @@ TransferMethod2:
                         if ( YYCURSOR == YYTOKEN + 1 || qidx == 0 )
                         {
                             free( qstr );
+                            /* no name, but freed by the grammar */
+                            sycklval->name = NULL;
                             return YAML_ITRANSFER;
                         }
 
@@ -1276,8 +1278,19 @@ NULL                {   YYCURSOR--;
                         }
                     }
 
-VERSION_DIR ENDSPC  {   YYCURSOR = YYTOKEN;
-                        return YAML_VERSION_DIR;
+VERSION_DIR ENDSPC  {   /* a directive ends the block, the header reads it then */
+                        if ( YYTOKEN == YYLINEPTR )
+                        {
+                            POP_LEVEL();
+                            YYCURSOR = YYTOKEN;
+                            RETURN_YAML_BLOCK();
+                        }
+                        else
+                        {
+                            QUOTECAT(qstr, qcapa, qidx, *YYTOKEN);
+                            YYCURSOR = YYTOKEN + 1;
+                            goto ScalarBlock2;
+                        }
                     }
 
 ANY                 {   QUOTECAT(qstr, qcapa, qidx, *YYTOKEN);

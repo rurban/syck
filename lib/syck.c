@@ -260,6 +260,13 @@ syck_st_free( SyckParser *p )
         st_free_table( p->bad_anchors );
         p->bad_anchors = NULL;
     }
+
+    if ( p->dead_nodes != NULL )
+    {
+        st_foreach( p->dead_nodes, syck_st_free_nodes, 0 );
+        st_free_table( p->dead_nodes );
+        p->dead_nodes = NULL;
+    }
 }
 
 void

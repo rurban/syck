@@ -323,6 +323,7 @@ TAG     {   char *qstr;
                 if ( qstr[1] == '\0' )
                 {
                     S_FREE( qstr );
+                    sycklval->name = NULL;
                     return YAML_ITRANSFER;
                 }
 

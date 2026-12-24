@@ -413,6 +413,8 @@ struct _syck_parser {
     int lvl_capa;
     /* Pointer for extension's use */
     void *bonus;
+    /* Replaced anchor nodes, which might still be used by the grammar */
+    st_table *dead_nodes;
 };
 
 /*

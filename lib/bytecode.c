@@ -261,7 +261,7 @@ Document:
 yy8:
 yy9:
 	++YYCURSOR;
-#line 391 "bytecode.re"
+#line 392 "bytecode.re"
 	{   ENSURE_YAML_IEND(lvl, -1);
             YYPOS(0);
             return 0;
@@ -269,7 +269,7 @@ yy9:
 #line 269 "bytecode.c"
 yy10:
 	++YYCURSOR;
-#line 378 "bytecode.re"
+#line 379 "bytecode.re"
 	{   CHK_NL(YYCURSOR);
             if ( lvl->status == syck_lvl_seq )
             {
@@ -357,6 +357,7 @@ yy19:
                 if ( qstr[1] == '\0' )
                 {
                     S_FREE( qstr );
+                    sycklval->name = NULL;
                     return YAML_ITRANSFER;
                 }
 
@@ -406,12 +407,12 @@ yy19:
             sycklval->name = qstr;
             return YAML_TAGURI;
         }
-#line 409 "bytecode.c"
+#line 410 "bytecode.c"
 yy20:
 	++YYCURSOR;
-#line 376 "bytecode.re"
+#line 377 "bytecode.re"
 	{   goto Comment; }
-#line 414 "bytecode.c"
+#line 415 "bytecode.c"
 yy21:
 	++YYCURSOR;
 #line 227 "bytecode.re"
@@ -419,7 +420,7 @@ yy21:
                 YYPOS(0);
                 return 0;
             }
-#line 422 "bytecode.c"
+#line 423 "bytecode.c"
 yy22:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -464,7 +465,7 @@ yy23:
             CHK_NL(YYCURSOR);
             return YAML_IEND;
         }
-#line 467 "bytecode.c"
+#line 468 "bytecode.c"
 yy24:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -488,7 +489,7 @@ yy25:
             }
             return YAML_IOPEN;
         }
-#line 491 "bytecode.c"
+#line 492 "bytecode.c"
 yy26:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -512,7 +513,7 @@ yy27:
             }
             return YAML_IOPEN;
         }
-#line 515 "bytecode.c"
+#line 516 "bytecode.c"
 yy28:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -520,7 +521,7 @@ yy28:
 		default: goto yy8;
 	}
 }
-#line 396 "bytecode.re"
+#line 397 "bytecode.re"
 
 
     }
@@ -530,7 +531,7 @@ Directive:
         YYTOKEN = YYCURSOR;
 
 
-#line 533 "bytecode.c"
+#line 534 "bytecode.c"
 {
 	YYCTYPE yych;
 	if ((YYLIMIT - YYCURSOR) < 2) YYFILL(2);
@@ -546,11 +547,11 @@ yy30:
 yy31:
 	++YYCURSOR;
 yy32:
-#line 409 "bytecode.re"
+#line 410 "bytecode.re"
 	{   YYCURSOR = YYTOKEN;
                return YAML_DOCSEP;
            }
-#line 553 "bytecode.c"
+#line 554 "bytecode.c"
 yy33:
 	yych = *(YYMARKER = ++YYCURSOR);
 	switch (yych) {
@@ -883,10 +884,10 @@ yy36:
 	}
 yy37:
 	++YYCURSOR;
-#line 406 "bytecode.re"
+#line 407 "bytecode.re"
 	{   CHK_NL(YYCURSOR);
                goto Directive; }
-#line 889 "bytecode.c"
+#line 890 "bytecode.c"
 yy38:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -894,7 +895,7 @@ yy38:
 		default: goto yy30;
 	}
 }
-#line 412 "bytecode.re"
+#line 413 "bytecode.re"
 
 
     }
@@ -904,7 +905,7 @@ Comment:
         YYTOKEN = YYCURSOR;
 
 
-#line 907 "bytecode.c"
+#line 908 "bytecode.c"
 {
 	YYCTYPE yych;
 	if ((YYLIMIT - YYCURSOR) < 2) YYFILL(2);
@@ -919,15 +920,15 @@ yy40:
 yy41:
 	++YYCURSOR;
 yy42:
-#line 425 "bytecode.re"
+#line 426 "bytecode.re"
 	{   goto Comment; }
-#line 924 "bytecode.c"
+#line 925 "bytecode.c"
 yy43:
 	++YYCURSOR;
-#line 422 "bytecode.re"
+#line 423 "bytecode.re"
 	{   CHK_NL(YYCURSOR);
                 goto Document; }
-#line 930 "bytecode.c"
+#line 931 "bytecode.c"
 yy44:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -935,7 +936,7 @@ yy44:
 		default: goto yy42;
 	}
 }
-#line 427 "bytecode.re"
+#line 428 "bytecode.re"
 
 
     }
@@ -953,7 +954,7 @@ Scalar2:
     tok = YYCURSOR;
 
 
-#line 956 "bytecode.c"
+#line 957 "bytecode.c"
 {
 	YYCTYPE yych;
 	if ((YYLIMIT - YYCURSOR) < 3) YYFILL(3);
@@ -966,19 +967,19 @@ Scalar2:
 	}
 yy46:
 	++YYCURSOR;
-#line 475 "bytecode.re"
+#line 476 "bytecode.re"
 	{   YYCURSOR = tok;
             goto ScalarEnd;
         }
-#line 973 "bytecode.c"
+#line 974 "bytecode.c"
 yy47:
 	++YYCURSOR;
 yy48:
-#line 479 "bytecode.re"
+#line 480 "bytecode.re"
 	{   CAT(str, cap, idx, tok[0]);
             goto Scalar2;
         }
-#line 981 "bytecode.c"
+#line 982 "bytecode.c"
 yy49:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -988,11 +989,11 @@ yy49:
 		default: goto yy50;
 	}
 yy50:
-#line 471 "bytecode.re"
+#line 472 "bytecode.re"
 	{   YYCURSOR = tok;
             goto ScalarEnd;
         }
-#line 995 "bytecode.c"
+#line 996 "bytecode.c"
 yy51:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -1001,10 +1002,10 @@ yy51:
 	}
 yy52:
 	++YYCURSOR;
-#line 445 "bytecode.re"
+#line 446 "bytecode.re"
 	{   CHK_NL(tok+1);
             goto Scalar2; }
-#line 1007 "bytecode.c"
+#line 1008 "bytecode.c"
 yy53:
 	++YYCURSOR;
 	if (YYLIMIT <= YYCURSOR) YYFILL(1);
@@ -1023,7 +1024,7 @@ yy53:
 		default: goto yy54;
 	}
 yy54:
-#line 448 "bytecode.re"
+#line 449 "bytecode.re"
 	{   CHK_NL(tok+1);
             if ( tok + 2 < YYCURSOR )
             {
@@ -1041,17 +1042,17 @@ yy54:
             }
             goto Scalar2;
         }
-#line 1044 "bytecode.c"
+#line 1045 "bytecode.c"
 yy55:
 	++YYCURSOR;
-#line 466 "bytecode.re"
+#line 467 "bytecode.re"
 	{   CHK_NL(tok+1);
             CAT(str, cap, idx, '\0');
             goto Scalar2;
         }
-#line 1052 "bytecode.c"
+#line 1053 "bytecode.c"
 }
-#line 483 "bytecode.re"
+#line 484 "bytecode.re"
 
 
 ScalarEnd:
@@ -1086,7 +1087,7 @@ Inline:
         tok = YYCURSOR;
 
 
-#line 1089 "bytecode.c"
+#line 1090 "bytecode.c"
 {
 	YYCTYPE yych;
 	if ((YYLIMIT - YYCURSOR) < 2) YYFILL(2);
@@ -1099,25 +1100,25 @@ Inline:
 	}
 yy57:
 	++YYCURSOR;
-#line 521 "bytecode.re"
+#line 522 "bytecode.re"
 	{   YYCURSOR = tok;
                 return str;
             }
-#line 1106 "bytecode.c"
+#line 1107 "bytecode.c"
 yy58:
 	++YYCURSOR;
 yy59:
-#line 525 "bytecode.re"
+#line 526 "bytecode.re"
 	{   CAT(str, cap, idx, tok[0]);
                 goto Inline;
             }
-#line 1114 "bytecode.c"
+#line 1115 "bytecode.c"
 yy60:
 	++YYCURSOR;
-#line 518 "bytecode.re"
+#line 519 "bytecode.re"
 	{   CHK_NL(YYCURSOR);
                 return str; }
-#line 1120 "bytecode.c"
+#line 1121 "bytecode.c"
 yy61:
 	yych = *++YYCURSOR;
 	switch (yych) {
@@ -1125,7 +1126,7 @@ yy61:
 		default: goto yy59;
 	}
 }
-#line 529 "bytecode.re"
+#line 530 "bytecode.re"
 
 
     }

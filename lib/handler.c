@@ -29,6 +29,31 @@ syck_hdlr_add_node( SyckParser *p, SyckNode *n )
     return id;
 }
 
+/* Free a replaced anchor node with the end of the document. An alias to it
+   might still be on the stack of the grammar. */
+static void
+syck_hdlr_defer_free( SyckParser *p, SyckNode *n )
+{
+    if ( p->dead_nodes == NULL )
+    {
+        p->dead_nodes = st_init_numtable();
+    }
+    st_insert( p->dead_nodes, (st_data_t)n, (st_data_t)n );
+}
+
+/* Remove the node from the table, if it is there with its anchor */
+static void
+syck_hdlr_forget_anchor( st_table *table, SyckNode *n )
+{
+    SyckNode *old = NULL;
+    char *key = (char *)n->anchor;
+
+    if ( table != NULL && st_lookup( table, (st_data_t)key, (void *)&old ) && old == n )
+    {
+        st_delete( table, (void *)&key, (void *)&old );
+    }
+}
+
 /* a must be freshly allocated, owned by the node (as n->anchor).
    n is owned by the parser, not the table.
    free any previous anchor.
@@ -40,9 +65,9 @@ syck_hdlr_add_anchor( SyckParser *p, char *a, SyckNode *n )
 
     if (n->anchor) {
         DPRINTF((stderr, "DEBUG %s Free stale anchor '%s' in %p\n", __FUNCTION__, a, n));
-        if (p->anchors) {
-            st_delete(p->anchors, (void*)&(n->anchor), (void*)&n);
-        }
+        /* st_delete overwrites its key and value */
+        syck_hdlr_forget_anchor( p->anchors, n );
+        syck_hdlr_forget_anchor( p->bad_anchors, n );
         S_FREE(n->anchor);
     }
     n->anchor = a;
@@ -66,9 +91,12 @@ syck_hdlr_add_anchor( SyckParser *p, char *a, SyckNode *n )
     assert(p->anchors != NULL);
     if ( st_lookup( p->anchors, (st_data_t)a, (void *)&ntmp ) )
     {
-        if ( ntmp != (void *)1 )
+        if ( ntmp != (void *)1 && ntmp != n )
         {
-            syck_free_node( &ntmp ); // frees the old node and its anchor
+            /* delete it with the key, which is its anchor */
+            char *key = a;
+            st_delete( p->anchors, (void *)&key, (void *)&ntmp );
+            syck_hdlr_defer_free( p, ntmp );
         }
     }
     // this inserts not an numeric symid, but the pointer to the anchor
@@ -92,7 +120,7 @@ syck_hdlr_remove_anchor( SyckParser *p, char *a )
         DPRINTF(( stderr, "DEBUG Removed anchor '%s'\n", atmp ));
         if ( ntmp != (void *)1 )
         {
-            syck_free_node( &ntmp );
+            syck_hdlr_defer_free( p, ntmp );
         }
     }
     st_insert( p->anchors, (st_data_t)a, (st_data_t)1 );
@@ -135,6 +163,18 @@ syck_hdlr_get_anchor( SyckParser *p, char *a )
         if (p->bad_anchor_handler)
             n = (p->bad_anchor_handler)( p, a );
         else {
+            /* an alias without any anchor before */
+            if ( p->bad_anchors == NULL )
+            {
+                p->bad_anchors = st_init_strtable();
+            }
+            /* the 2nd alias to it */
+            n = NULL;
+            if ( st_lookup( p->bad_anchors, (st_data_t)a, (void *)&n ) && n != NULL )
+            {
+                S_FREE( a );
+                return n;
+            }
             n = syck_new_str( "", scalar_plain );
             n->type_id = syck_taguri( YAML_DOMAIN, "null", 4 );
             n->anchor = a;

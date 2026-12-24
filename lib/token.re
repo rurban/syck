@@ -430,19 +430,23 @@ VERSION_DIR         {   sycklval->name = syck_strndup( YYTOKEN + 6, YYCURSOR - Y
                         SET_VERSION( YYTOKEN );
                         DPRINTF ((stderr, "DEBUG '%%YAML %s'\n", sycklval->name));
                         /* stay in the header, up to the --- on the next lines */
-                        if ( *YYCURSOR == '#' && !is_newline( YYCURSOR - 1 ) )
-                        {
-                            YYCURSOR++;
-                            eat_comments( parser );
-                        }
                         if ( is_newline( YYCURSOR - 1 ) )
                         {
                             NEWLINE( YYCURSOR - 1 );
                         }
-                        else if ( is_newline( YYCURSOR ) )
+                        else
                         {
-                            NEWLINE( YYCURSOR );
-                            YYCURSOR = YYLINEPTR;
+                            /* the comment might refill the buffer, no look behind then */
+                            if ( *YYCURSOR == '#' )
+                            {
+                                YYCURSOR++;
+                                eat_comments( parser );
+                            }
+                            if ( is_newline( YYCURSOR ) )
+                            {
+                                NEWLINE( YYCURSOR );
+                                YYCURSOR = YYLINEPTR;
+                            }
                         }
                         return YAML_VERSION_DIR;
                     }

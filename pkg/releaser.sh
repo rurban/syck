@@ -196,10 +196,11 @@ fedora() {
     [ $publish = 1 ] || { log "fedora: built $srpm, not published"; return 0; }
     if [ $koji = 1 ]; then
         need koji
-        local f t
-        f=$(koji list-targets --quiet | awk '{print $1}' | grep -E '^f[0-9]+$' | sort -V | tail -1)
-        log "fedora: koji scratch builds rawhide $f"
-        for t in rawhide "$f"; do koji build --scratch --nowait "$t" "$srpm"; done
+        local f=() t
+        # rawhide and the two newest branches
+        mapfile -t f < <(koji list-targets --quiet | awk '{print $1}' | grep -E '^f[0-9]+$' | sort -V | tail -2)
+        log "fedora: koji scratch builds rawhide ${f[*]}"
+        for t in rawhide "${f[@]}"; do koji build --scratch --nowait "$t" "$srpm"; done
     fi
     local owner=${repo%/*}
     if ! copr-cli list "$owner" 2>/dev/null | grep -qx "Name: $name"; then
@@ -217,11 +218,15 @@ fedora() {
         # upstream releases are immutable: one pre-release per package release
         rel=$(rpmspec -q --srpm --qf '%{release}' "$spec" | sed 's/\..*//')
         gh_tag=fedora-$version-$rel
-        gh release view "$gh_tag" --repo "$repo" >/dev/null 2>&1 ||
-            gh release create "$gh_tag" --repo "$repo" --prerelease \
+        if ! gh release view "$gh_tag" --repo "$repo" >/dev/null 2>&1; then
+            # with the files: an immutable release takes no uploads once published
+            log "fedora: GitHub pre-release $gh_tag"
+            gh release create "$gh_tag" "$spec" "$srpm" --repo "$repo" --prerelease \
                 --target "$(git rev-parse "$tag^{commit}")" \
                 --title "Fedora package $name $version-$rel" \
                 --notes "Fedora spec and SRPM of $name $version-$rel. Copr: dnf copr enable $owner/$name"
+            return 0
+        fi
     fi
     log "fedora: GitHub release $gh_tag"
     gh release upload "$gh_tag" "$spec" "$srpm" --repo "$repo" --clobber

@@ -17,8 +17,8 @@
 #                     uploads
 #   --mock            also build the SRPM in mock, fedora-rawhide-x86_64
 #   --koji            also do koji scratch builds for rawhide and the newest fNN
-#   --mentors         sign the Debian source with debsign and dput it to
-#                     mentors.debian.net
+#   --mentors         sign the Debian source-only upload with debsign and
+#                     upload it to mentors.debian.net
 #   --fedora-only     skip the Debian part
 #   --debian-only     skip the Fedora part
 #   -h, --help        this text
@@ -41,7 +41,8 @@
 #     3. builds the source and binary packages, runs lintian and autopkgtest
 #     4. copies the results and logs to pkg/debian-out/ (not in git), and
 #        stops on lintian errors or test failures
-#     5. with --mentors and without -n: debsign and dput mentors
+#     5. with --mentors and without -n: debsign the _source.changes and
+#        upload it to mentors.debian.net with HTTPS PUT, as dput does
 #
 # RELEASING THE NEXT VERSION
 #   1. Release upstream as usual: bump AC_INIT in configure.ac, RELEASE and
@@ -75,8 +76,8 @@
 #   Runs on Fedora only, and stops elsewhere. It needs git, curl, rpmbuild,
 #   spectool, rpmdev-bumpspec and rpmdev-vercmp (rpmdevtools), copr-cli, gh, koji with a
 #   kerberos ticket (fkinit) for --koji, sudo podman for the Debian
-#   container, and debsign and dput (devscripts, dput) with a mentors
-#   entry in ~/.dput.cf for --mentors.
+#   container, and debsign (devscripts) with DEBSIGN_KEYID in ~/.devscripts
+#   for --mentors. The key must be registered on mentors.debian.net.
 set -euo pipefail
 
 ### project configuration
@@ -255,10 +256,13 @@ cp -r debian src/debian
 cd src
 mk-build-deps -i -r -t "apt-get -y -qq --no-install-recommends" debian/control >/dev/null
 dpkg-buildpackage -us -uc -j$(nproc)
+# the source-only upload for mentors and the sponsor
+dpkg-genchanges -S -O../$(dpkg-parsechangelog -S Source)_$(dpkg-parsechangelog -S Version)_source.changes
 cd ..
-lintian -EviIL +pedantic --profile debian ./*.changes | tee lintian.log
+changes=$(ls ./*_$(dpkg --print-architecture).changes)
+lintian -EviIL +pedantic --profile debian "$changes" | tee lintian.log
 if [ -d src/debian/tests ]; then
-  autopkgtest ./*.changes -- null | tee autopkgtest.log
+  autopkgtest "$changes" -- null | tee autopkgtest.log
 else
   echo "no autopkgtests" > autopkgtest.log
 fi
@@ -275,10 +279,19 @@ EOF
     ! grep -qE '^E:' "$out/lintian.log" || die "debian: lintian errors, see $out/lintian.log"
     ! grep -qE 'FAIL' "$out/autopkgtest.log" || die "debian: autopkgtest failed, see $out/autopkgtest.log"
     if [ $mentors = 1 ] && [ $publish = 1 ]; then
-        need debsign dput
-        log "debian: sign and upload to mentors"
-        debsign "$out/${name}"_*.changes
-        dput mentors "$out/${name}"_*.changes
+        need debsign
+        local ch f
+        ch=$(ls "$out/${name}"_*_source.changes)
+        log "debian: sign $ch"
+        debsign "$ch"
+        # dput's https method: a PUT of each file, the .changes last. Fedora
+        # has no dput.
+        log "debian: upload to mentors.debian.net"
+        for f in $(sed -n '/^Files:/,/^[^ ]/s/^ [0-9a-f]\{32\} [0-9]* [^ ]* [^ ]* //p' "$ch") \
+                 "${ch##*/}"; do
+            curl -sSf -T "$out/$f" "https://mentors.debian.net/upload/$f" ||
+                die "debian: upload of $f failed"
+        done
     fi
     log "debian: results in $out"
 }

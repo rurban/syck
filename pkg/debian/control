@@ -1,7 +1,7 @@
 Source: syck
 Section: libs
 Maintainer: Reini Urban <reini.urban@gmail.com>
-Build-Depends: debhelper-compat (= 14),
+Build-Depends: debhelper-compat (= 13),
                bison,
                dh-php,
                dh-sequence-python3,
@@ -83,7 +83,6 @@ Depends: libsyck1 (= ${binary:Version}),
          ${shlibs:Depends}
 Provides: lua5.4-syck,
           lua5.5-syck
-XB-Lua-Versions: 5.4 5.5
 Description: YAML loader and dumper for Lua with libsyck
  The syck Lua module loads YAML into Lua tables and dumps them as YAML,
  with the yaml.lua wrapper, for Lua 5.4 and 5.5. It uses the YAML 1.0

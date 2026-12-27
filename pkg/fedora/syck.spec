@@ -1,5 +1,11 @@
 %global yts_commit 6ad3d2c62885d82fc349026c136ef560838fdf3d
 %global ini_name  40-syck.ini
+# Fedora builds no php for i686
+%ifarch %{ix86}
+%bcond php 0
+%else
+%bcond php 1
+%endif
 
 Name:           syck
 Version:        0.71
@@ -27,7 +33,9 @@ BuildRequires:  make
 BuildRequires:  lua
 BuildRequires:  lua-devel
 BuildRequires:  lua-rpm-macros
+%if %{with php}
 BuildRequires:  php-devel
+%endif
 BuildRequires:  python3-devel
 
 %description
@@ -48,6 +56,7 @@ Requires:       %{name}%{?_isa} = %{version}-%{release}
 The %{name}-devel package contains the header files and the shared
 library link for developing applications that use libsyck.
 
+%if %{with php}
 %package     -n php-syck
 Summary:        YAML loader and dumper for PHP with libsyck
 Requires:       %{name}%{?_isa} = %{version}-%{release}
@@ -57,6 +66,7 @@ Requires:       php(api) = %{php_core_api}
 %description -n php-syck
 The syck PHP extension loads YAML into PHP arrays and dumps PHP data as
 YAML: syck_load() and syck_dump().
+%endif
 
 %package     -n python3-syck
 Summary:        YAML loader and dumper for Python with libsyck
@@ -84,6 +94,9 @@ tar xzf %{SOURCE2} --strip-components=1 \
     %{name}-%{version}/ext/php %{name}-%{version}/ext/python %{name}-%{version}/ext/lua
 # link against libsyck of this tree, without an rpath to it
 sed -i '/runtime_library_dirs=/d' ext/python/setup.py
+sed -i 's/PHP_ADD_LIBRARY_WITH_PATH(\$LIBNAME, \$SYCK_DIR\/lib, SYCK_SHARED_LIBADD)/PHP_ADD_LIBRARY($LIBNAME, 1, SYCK_SHARED_LIBADD)/' \
+  ext/php/config.m4
+grep -q 'PHP_ADD_LIBRARY(\$LIBNAME, 1' ext/php/config.m4
 
 %generate_buildrequires
 cd ext/python
@@ -95,13 +108,14 @@ cd ext/python
 %configure --disable-static --disable-werror
 %make_build
 
+%if %{with php}
 pushd ext/php
 phpize
-export php_cv_cc_rpath=no
 CFLAGS="%{optflags} -I../../lib" LDFLAGS="%{build_ldflags} -L../../lib/.libs" \
   %configure --with-syck=. --with-php-config=%{_bindir}/php-config
 %make_build
 popd
+%endif
 
 pushd ext/python
 %pyproject_wheel
@@ -116,11 +130,13 @@ popd
 rm -f %{buildroot}%{_libdir}/libsyck.la
 rm -rf %{buildroot}%{_docdir}/%{name}
 
+%if %{with php}
 make -C ext/php install INSTALL_ROOT=%{buildroot}
 install -D -p -m 0644 /dev/stdin %{buildroot}%{php_inidir}/%{ini_name} <<'EOF'
 ; Enable the syck extension module
 extension=syck.so
 EOF
+%endif
 
 pushd ext/python
 %pyproject_install
@@ -134,12 +150,14 @@ install -D -p -m 0644 ext/lua/yaml.lua %{buildroot}%{lua_pkgdir}/yaml.lua
 %make_build check
 
 export LD_LIBRARY_PATH=%{buildroot}%{_libdir}
+%if %{with php}
 pushd ext/php
 php -n -d extension=%{buildroot}%{php_extdir}/syck.so -m | grep -x syck
 NO_INTERACTION=1 REPORT_EXIT_STATUS=1 \
   php -n run-tests.php -q -P \
   -d extension=%{buildroot}%{php_extdir}/syck.so tests
 popd
+%endif
 
 pushd ext/python
 PYTHONPATH=%{buildroot}%{python3_sitearch} %{python3} -m unittest discover -v -s tests
@@ -161,10 +179,12 @@ popd
 %{_includedir}/syck_st.h
 %{_libdir}/libsyck.so
 
+%if %{with php}
 %files -n php-syck
 %doc ext/php/CHANGELOG
 %config(noreplace) %{php_inidir}/%{ini_name}
 %{php_extdir}/syck.so
+%endif
 
 %files -n python3-syck -f %{pyproject_files}
 %doc ext/python/README.md

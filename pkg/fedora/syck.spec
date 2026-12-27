@@ -9,7 +9,7 @@
 
 Name:           syck
 Version:        0.71
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        YAML 1.0, 1.1 and 1.2 parser and emitter library
 
 # The source is dual MIT or D&R ("Death and Repudiation"); MIT is chosen.
@@ -23,6 +23,8 @@ Source1:        https://github.com/yaml/yaml-test-suite/archive/%{yts_commit}/ya
 Source2:        %{url}/archive/refs/tags/%{version}.tar.gz#/%{name}-%{version}-ext.tar.gz
 # the lua test framework, not in Fedora; only used by %%check (BSD-2-Clause)
 Source3:        https://raw.githubusercontent.com/bluebird75/luaunit/LUAUNIT_V3_4/luaunit.lua
+# upstream ext/lua/README.md, added after 0.71
+Source4:        syck-lua-README.md
 # export syck_str_read and syckdebug from the -fvisibility=hidden libsyck.so
 Patch0:         syck-0.71-export-symbols.patch
 
@@ -92,6 +94,7 @@ mkdir -p tests/yaml-test-suite
 tar xzf %{SOURCE1} -C tests/yaml-test-suite --strip-components=1
 tar xzf %{SOURCE2} --strip-components=1 \
     %{name}-%{version}/ext/php %{name}-%{version}/ext/python %{name}-%{version}/ext/lua
+cp -p %{SOURCE4} ext/lua/README.md
 # link against libsyck of this tree, without an rpath to it
 sed -i '/runtime_library_dirs=/d' ext/python/setup.py
 sed -i 's/PHP_ADD_LIBRARY_WITH_PATH(\$LIBNAME, \$SYCK_DIR\/lib, SYCK_SHARED_LIBADD)/PHP_ADD_LIBRARY($LIBNAME, 1, SYCK_SHARED_LIBADD)/' \
@@ -171,10 +174,11 @@ popd
 
 %files
 %license COPYING
-%doc README README.EXT README.BYTECODE ChangeLog AUTHORS RELEASE TODO
+%doc README ChangeLog AUTHORS RELEASE TODO
 %{_libdir}/libsyck.so.1{,.*}
 
 %files devel
+%doc README.EXT README.BYTECODE
 %{_includedir}/syck.h
 %{_includedir}/syck_st.h
 %{_libdir}/libsyck.so
@@ -190,9 +194,14 @@ popd
 %doc ext/python/README.md
 
 %files -n lua-syck
+%doc ext/lua/README.md
 %{lua_libdir}/syck.so
 %{lua_pkgdir}/yaml.lua
 
 %changelog
+* Sun Dec 27 2026 Reini Urban <reini.urban@gmail.com> - 0.71-2
+- Move README.EXT and README.BYTECODE to syck-devel
+- Add the ext/lua README to lua-syck
+
 * Sun Dec 27 2026 Reini Urban <reini.urban@gmail.com> - 0.71-1
 - Initial package, with the php, python and lua extensions

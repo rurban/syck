@@ -214,8 +214,9 @@ fedora() {
     log "fedora: copr $owner/$name"
     copr-cli build --nowait "$name" "$srpm"
     local gh_tag=$tag
-    if [ "$fedora_gh_release" = prerelease ]; then
-        # upstream releases are immutable: one pre-release per package release
+    if [ "$fedora_gh_release" = prerelease ] ||
+       [ "$(gh api "repos/$repo/releases/tags/$tag" --jq .immutable)" = true ]; then
+        # an immutable upstream release: one pre-release per package release
         rel=$(rpmspec -q --srpm --qf '%{release}' "$spec" | sed 's/\..*//')
         gh_tag=fedora-$version-$rel
         if ! gh release view "$gh_tag" --repo "$repo" >/dev/null 2>&1; then

@@ -42,6 +42,11 @@
 # endif
 #endif
 
+/* the bison parser debug flag (yydebug), defined in gram.c */
+#ifndef SWIG
+EXPORT extern int syckdebug;
+#endif
+
 #ifdef HAVE_RUBY_ST_H
 #include <ruby.h>
 #else
@@ -679,7 +684,7 @@ syck_st_free_nodes( SHIM(const char *key), void *record,
                     SHIM(void *arg) );
 #endif
 
-char *syck_str_read( SyckNode *n );
+EXPORT char *syck_str_read( SyckNode *n );
 EXPORT __attribute__malloc__
 __attribute__warn_unused_result__
 SyckNode *syck_new_map( SYMID key, SYMID value );

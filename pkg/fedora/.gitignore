@@ -1,0 +1,6 @@
+*.rpm
+*.log
+*.tar.gz
+luaunit.lua
+fedora-*/
+rpms/

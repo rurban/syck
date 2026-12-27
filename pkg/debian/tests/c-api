@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+cd "${AUTOPKGTEST_TMP:-/tmp}"
+cat > t.c <<'EOF'
+#include <syck.h>
+#include <stdio.h>
+#include <string.h>
+
+static SYMID handler(SyckParser *p, SyckNode *n)
+{
+    (void)p;
+    if (n->kind != syck_str_kind)
+        return 100;
+    printf("%s\n", syck_str_read(n));
+    return strcmp(syck_str_read(n), "hello") == 0 ? 1112 : 200;
+}
+
+int main(void)
+{
+    SyckParser *p = syck_new_parser();
+    SYMID id;
+
+    syck_parser_handler(p, handler);
+    syck_parser_str_auto(p, "--- hello", NULL);
+    id = syck_parse(p);
+    syck_free_parser(p);
+    return id == 1112 ? 0 : 1;
+}
+EOF
+cc -o t t.c -lsyck
+./t

@@ -1,0 +1,18 @@
+Description: Link php-syck against libsyck without an rpath
+ PHP_ADD_LIBRARY_WITH_PATH added an rpath to the build tree on some
+ architectures.
+Author: Reini Urban <reini.urban@gmail.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+---
+--- a/ext/php/config.m4	2026-12-27 10:32:56.771884116 +0000
++++ b/ext/php/config.m4	2026-12-27 10:32:56.808908684 +0000
+@@ -34,7 +34,7 @@
+ 
+   PHP_CHECK_LIBRARY($LIBNAME,$LIBSYMBOL,
+   [
+-    PHP_ADD_LIBRARY_WITH_PATH($LIBNAME, $SYCK_DIR/lib, SYCK_SHARED_LIBADD)
++    PHP_ADD_LIBRARY($LIBNAME, 1, SYCK_SHARED_LIBADD)
+     AC_DEFINE(HAVE_SYCKLIB,1,[ ])
+   ],[
+     AC_MSG_ERROR([wrong syck lib version or lib not found])

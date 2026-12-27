@@ -1,0 +1,90 @@
+Source: syck
+Section: libs
+Maintainer: Reini Urban <reini.urban@gmail.com>
+Build-Depends: debhelper-compat (= 14),
+               bison,
+               dh-php,
+               dh-sequence-python3,
+               liblua5.4-dev,
+               liblua5.5-dev,
+               lua-unit <!nocheck>,
+               lua5.4 <!nocheck>,
+               lua5.5 <!nocheck>,
+               php-all-dev,
+               php-cli <!nocheck>,
+               pybuild-plugin-pyproject,
+               python3-all-dev,
+               python3-setuptools
+Standards-Version: 4.7.4
+Homepage: https://github.com/rurban/syck
+Vcs-Browser: https://github.com/rurban/syck/tree/master/pkg/debian
+Vcs-Git: https://github.com/rurban/syck.git
+
+Package: libsyck1
+Architecture: any
+Multi-Arch: same
+Depends: ${misc:Depends},
+         ${shlibs:Depends}
+Description: YAML 1.0, 1.1 and 1.2 parser and emitter library
+ Syck is a YAML 1.0, 1.1 and 1.2 parser and emitter written in C, for
+ scripting language bindings. It parses YAML 1.2 by default and passes
+ the YAML test suite; a YAML 1.0 or 1.1 version directive selects the
+ older specs. It loads a YAML document into a C structure which can be
+ easily translated into a scripting language's native data types.
+ .
+ This package contains the shared library.
+
+Package: libsyck-dev
+Section: libdevel
+Architecture: any
+Multi-Arch: same
+Depends: libsyck1 (= ${binary:Version}),
+         ${misc:Depends}
+Description: YAML 1.0, 1.1 and 1.2 parser and emitter library - development files
+ Syck is a YAML 1.0, 1.1 and 1.2 parser and emitter written in C, for
+ scripting language bindings. It parses YAML 1.2 by default and passes
+ the YAML test suite; a YAML 1.0 or 1.1 version directive selects the
+ older specs.
+ .
+ This package contains the header files, the shared library link and
+ the documentation for extending libsyck.
+
+Package: php-syck
+Section: php
+Architecture: any
+Depends: libsyck1 (= ${binary:Version}),
+         ${misc:Depends},
+         ${php:Depends},
+         ${shlibs:Depends}
+Description: YAML loader and dumper for PHP with libsyck
+ The syck PHP extension loads YAML into PHP arrays and dumps PHP data as
+ YAML: syck_load() and syck_dump(). It uses the YAML 1.0 types by default
+ for backcompat.
+
+Package: python3-syck
+Section: python
+Architecture: any
+Depends: libsyck1 (= ${binary:Version}),
+         ${misc:Depends},
+         ${python3:Depends},
+         ${shlibs:Depends}
+Description: YAML loader and dumper for Python with libsyck
+ The syck Python module loads YAML into Python objects and dumps them as
+ YAML: syck.load(), syck.load_documents() and syck.dump(). It parses
+ YAML 1.2 by default, or YAML 1.0 and 1.1 with a version argument or
+ directive.
+
+Package: lua-syck
+Section: interpreters
+Architecture: any
+Multi-Arch: same
+Depends: libsyck1 (= ${binary:Version}),
+         ${misc:Depends},
+         ${shlibs:Depends}
+Provides: lua5.4-syck,
+          lua5.5-syck
+XB-Lua-Versions: 5.4 5.5
+Description: YAML loader and dumper for Lua with libsyck
+ The syck Lua module loads YAML into Lua tables and dumps them as YAML,
+ with the yaml.lua wrapper, for Lua 5.4 and 5.5. It uses the YAML 1.0
+ types.

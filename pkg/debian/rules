@@ -1,0 +1,68 @@
+#!/usr/bin/make -f
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+include /usr/share/dpkg/architecture.mk
+include /usr/share/dpkg/buildflags.mk
+
+LIBDIR      := $(CURDIR)/lib
+LIBS_DIR    := $(CURDIR)/lib/.libs
+LUA_VERSIONS = 5.4 5.5
+PHP_EXTDIR  := $(shell php-config --extension-dir)
+
+export PYBUILD_NAME = syck
+PYBUILD_OPTS = --buildsystem=pybuild --sourcedirectory=ext/python
+
+%:
+	dh $@ --with php
+
+override_dh_auto_configure:
+	dh_auto_configure -- --disable-static --disable-werror
+
+override_dh_auto_build:
+	dh_auto_build
+	cd ext/php && phpize && \
+	  CFLAGS="$(CFLAGS) -I$(LIBDIR)" LDFLAGS="$(LDFLAGS) -L$(LIBS_DIR)" \
+	  ./configure --with-syck=. && $(MAKE)
+	dh_auto_build $(PYBUILD_OPTS)
+	set -e; for v in $(LUA_VERSIONS); do \
+	  mkdir -p ext/lua/$$v; \
+	  $(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -I$(LIBDIR) -I/usr/include/lua$$v \
+	    -c ext/lua/syck.c -o ext/lua/$$v/syck.o; \
+	  $(CC) $(LDFLAGS) -shared -o ext/lua/$$v/syck.so ext/lua/$$v/syck.o \
+	    -L$(LIBS_DIR) -lsyck; \
+	done
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	# the full yaml-test-suite of the yts component
+	rmdir tests/yaml-test-suite 2>/dev/null || true
+	ln -sfn ../yts tests/yaml-test-suite
+	dh_auto_test
+	cd ext/php && LD_LIBRARY_PATH=$(LIBS_DIR) NO_INTERACTION=1 REPORT_EXIT_STATUS=1 \
+	  php -n run-tests.php -q -P -d extension=$(CURDIR)/ext/php/modules/syck.so tests
+	LD_LIBRARY_PATH=$(LIBS_DIR) PYBUILD_TEST_ARGS="-s {dir}/tests" \
+	  dh_auto_test $(PYBUILD_OPTS) -- --test-unittest
+	set -e; cd ext/lua; for v in $(LUA_VERSIONS); do \
+	  LD_LIBRARY_PATH=$(LIBS_DIR) LUA_CPATH="./$$v/?.so" \
+	    LUA_PATH="./?.lua;/usr/share/lua/$$v/?.lua" lua$$v test.lua; \
+	done
+endif
+
+override_dh_auto_install:
+	dh_auto_install
+	rm -f debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)/libsyck.la
+	rm -rf debian/tmp/usr/share/doc/syck
+	dh_auto_install $(PYBUILD_OPTS) --destdir=debian/python3-syck
+	set -e; for v in $(LUA_VERSIONS); do \
+	  install -D -m 0644 ext/lua/$$v/syck.so \
+	    debian/lua-syck/usr/lib/$(DEB_HOST_MULTIARCH)/lua/$$v/syck.so; \
+	  install -D -m 0644 ext/lua/yaml.lua debian/lua-syck/usr/share/lua/$$v/yaml.lua; \
+	done
+
+override_dh_auto_clean:
+	dh_auto_clean
+	dh_auto_clean $(PYBUILD_OPTS)
+	if [ -f ext/php/Makefile ]; then $(MAKE) -C ext/php distclean; fi
+	cd ext/php && (phpize --clean 2>/dev/null || true)
+	rm -rf ext/lua/5.4 ext/lua/5.5 ext/php/run-tests.php
+	if [ -L tests/yaml-test-suite ]; then rm tests/yaml-test-suite; fi

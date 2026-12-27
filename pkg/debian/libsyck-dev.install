@@ -1,0 +1,3 @@
+usr/include/syck.h
+usr/include/syck_st.h
+usr/lib/${DEB_HOST_MULTIARCH}/libsyck.so

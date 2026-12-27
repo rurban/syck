@@ -1,0 +1,18 @@
+syck for Debian
+---------------
+
+The upstream release tarball contains only lib/ and tests/, so the orig
+tarball is the GitHub archive of the release tag, repacked without the
+unbuilt ext/cocoa, ext/io, ext/perl and ext/ruby (Files-Excluded in
+debian/copyright, uscan does it).
+
+The yts component, syck_<version>.orig-yts.tar.gz, is the data branch of
+https://github.com/yaml/yaml-test-suite, the git submodule upstream at
+tests/yaml-test-suite, at the submodule commit:
+
+  git -C tests/yaml-test-suite archive --prefix=yts/ HEAD | gzip -9n \
+    > syck_<version>.orig-yts.tar.gz
+
+It is only used by the tests.
+
+ -- Reini Urban <reini.urban@gmail.com>, Sun, 27 Dec 2026 12:00:00 +0100

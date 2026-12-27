@@ -1,0 +1,4 @@
+export-symbols.patch
+php-no-rpath.patch
+python-no-rpath.patch
+lua-readme.patch

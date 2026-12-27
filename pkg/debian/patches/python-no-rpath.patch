@@ -1,0 +1,15 @@
+Description: Build the python extension without an rpath to the build tree
+Author: Reini Urban <reini.urban@gmail.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+---
+--- a/ext/python/setup.py	2026-12-27 10:32:56.770597911 +0000
++++ b/ext/python/setup.py	2026-12-27 10:32:56.809696429 +0000
+@@ -25,7 +25,6 @@
+             include_dirs=[libdir],
+             libraries=["syck"],
+             library_dirs=[dotlibs] if uninstalled else [],
+-            runtime_library_dirs=[dotlibs] if uninstalled else [],
+         )
+     ],
+ )

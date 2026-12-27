@@ -1,0 +1,12 @@
+Test-Command: debian/tests/c-api
+Depends: build-essential, libsyck-dev
+Restrictions: allow-stderr
+
+Test-Command: python3 -c 'import syck; assert syck.load("a: [1, 2.5, true, ~]") == {"a": [1, 2.5, True, None]}; print(syck.dump({"a": [1, "1"]}))'
+Depends: python3-syck
+
+Test-Command: php -r 'var_dump(syck_load("a: [1, 2]")); echo syck_dump(["x" => true]);'
+Depends: php-cli, php-syck
+
+Test-Command: for v in 5.4 5.5; do lua$v -e 'require "yaml"; local t = yaml.load("a: [1, yes]"); assert(t.a[2] == true); io.write(yaml.dump({1, 2}))'; done
+Depends: lua-syck, lua5.4, lua5.5

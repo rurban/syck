@@ -1,0 +1,224 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: syck
+Upstream-Contact: Reini Urban <reini.urban@gmail.com>
+Source: https://github.com/rurban/syck
+Comment: The extensions for Cocoa, Io, Perl and Ruby are not built, and are
+ removed. Perl's YAML::Syck is packaged separately as libyaml-syck-perl,
+ from CPAN, with its own outdated copy of libsyck, YAML 1.0 only.
+Files-Excluded: ext/cocoa
+                ext/io
+                ext/perl
+                ext/ruby
+
+Files: *
+Copyright: 2003-2005 why the lucky stiff
+           2007-2026 Reini Urban <reini.urban@gmail.com>
+           2007-2010 Alexey Zakhlestin <indeyets@gmail.com>
+License: Expat or D-and-R
+Comment: The COPYING file offers the choice of the MIT (Expat) or the
+ Death and Repudiation license.
+
+Files: lib/emitter.c
+Copyright: 2003 why the lucky stiff
+           1993-2003 Yukihiro Matsumoto
+License: Expat or D-and-R
+Comment: The base64 code is from Ruby's pack.c.
+
+Files: lib/syck_st.c
+       lib/syck_st.h
+Copyright: none
+License: public-domain
+ This is a public domain general purpose hash table package written by
+ Peter Moore @ UCB.
+
+Files: lib/gram.c
+       lib/gram.h
+Copyright: 1984, 1989-1990, 2000-2015, 2018-2021 Free Software Foundation, Inc.
+           2003 why the lucky stiff
+License: GPL-3+ with Bison-2.2 exception
+
+Files: ext/php/*
+Copyright: 1997-2025 The PHP Group
+           2003 why the lucky stiff
+           2007-2010 Alexey Zakhlestin <indeyets@gmail.com>
+           2025-2026 Reini Urban <reini.urban@gmail.com>
+License: PHP-3.01
+
+Files: ext/lua/*
+Copyright: 2005 Zachary P. Landau <kapheine@divineinvasion.net>
+           2008 Leo P <junk@slact.net>
+           2026 Reini Urban <reini.urban@gmail.com>
+License: Expat or D-and-R
+
+Files: tests/CuTest.c
+       tests/CuTest.h
+Copyright: 2003 Asim Jalis
+License: Zlib
+
+Files: m4/*
+Copyright: 2008 Guido U. Draheim <guidod@gmx.de>
+           2011 Maarten Bosmans <mkbosmans@gmail.com>
+           2013 Gabriele Svelto <gabriele.svelto@gmail.com>
+           2014 Mike Frysinger <vapier@gentoo.org>
+           2014-2015 Philip Withnall <philip@tecnocode.co.uk>
+           2015 David King <amigadave@amigadave.com>
+           2017-2018 Reini Urban <rurban@cpan.org>
+License: FSFAP
+
+Files: yts/*
+Copyright: 2016-2020 Ingy döt Net
+License: Expat
+Comment: The yaml-test-suite data, only used by the tests.
+
+Files: debian/*
+Copyright: 2026 Reini Urban <reini.urban@gmail.com>
+License: Expat
+
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to
+ deal in the Software without restriction, including without limitation the
+ rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+ sell copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in
+ all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+ THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+License: D-and-R
+ This software may not be used directly by any living being.  ANY use of this
+ software (even perfectly legitimate and non-commercial uses) until after death
+ is explicitly restricted.  Any living being using (or attempting to use) this software
+ will be punished to the fullest extent of the law.
+ .
+ For your protection, corpses will not be punished.  We respectfully request
+ that you submit your uses (revisions, uses, distributions, uses, etc.) to
+ your children, who may vicariously perform these uses on your behalf.  If
+ you use this software and you are found to be not dead, you will be punished
+ to the fullest extent of the law.
+ .
+ If you are found to be a ghost or angel, you will be punished to the fullest
+ extent of the law.
+ .
+ After your following the terms of this license, the author has vowed to repudiate
+ your claim, meaning that the validity of this contract will no longer be recognized.
+ This license will be unexpectedly revoked (at a time which is designated to be
+ most inconvenient) and involved heirs will be punished to the fullest extent
+ of the law.
+ .
+ Furthermore, if any parties (related or non-related) escape the punishments
+ outlined herein, they will be severely punished to the fullest extent of a new
+ revised law that (1) expands the statement "fullest extent of the law" to encompass
+ an infinite duration of infinite punishments and (2) exacts said punishments
+ upon all parties (related or non-related).
+
+License: GPL-3+ with Bison-2.2 exception
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+ .
+ As a special exception, you may create a larger work that contains
+ part or all of the Bison parser skeleton and distribute that work
+ under terms of your choice, so long as that work isn't itself a
+ parser generator using the skeleton or a modified version thereof
+ as a parser skeleton.  Alternatively, if you modify or redistribute
+ the parser skeleton itself, you may (at your option) remove this
+ special exception, which will cause the skeleton and the resulting
+ Bison output files to be licensed under the GNU General Public
+ License without this special exception.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in "/usr/share/common-licenses/GPL-3".
+
+License: PHP-3.01
+ --------------------------------------------------------------------
+                   The PHP License, version 3.01
+ Copyright (c) 1999 - 2026 The PHP Group. All rights reserved.
+ --------------------------------------------------------------------
+ .
+ Redistribution and use in source and binary forms, with or without
+ modification, is permitted provided that the following conditions
+ are met:
+ .
+   1. Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+ .
+   2. Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the
+      distribution.
+ .
+   3. The name "PHP" must not be used to endorse or promote products
+      derived from this software without prior written permission. For
+      written permission, please contact group@php.net.
+ .
+   4. Products derived from this software may not be called "PHP", nor
+      may "PHP" appear in their name, without prior written permission
+      from group@php.net.  You may indicate that your software works in
+      conjunction with PHP by saying "Foo for PHP" instead of calling
+      it "PHP Foo" or "phpfoo"
+ .
+   5. The PHP Group may publish revised and/or new versions of the
+      license from time to time. Each version will be given a
+      distinguishing version number.
+      Once covered code has been published under a particular version
+      of the license, you may always continue to use it under the terms
+      of that version. You may also choose to use such covered code
+      under the terms of any subsequent version of the license
+      published by the PHP Group. No one other than the PHP Group has
+      the right to modify the terms applicable to covered code created
+      under this License.
+ .
+   6. Redistributions of any form whatsoever must retain the following
+      acknowledgment:
+      "This product includes PHP software, freely available from
+      <http://www.php.net/software/>".
+ .
+ THIS SOFTWARE IS PROVIDED BY THE PHP DEVELOPMENT TEAM ``AS IS'' AND
+ ANY EXPRESSED OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+ THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+ PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE PHP
+ DEVELOPMENT TEAM OR ITS CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+ INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+ OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: Zlib
+ This software is provided 'as-is', without any express or implied
+ warranty.  In no event will the authors be held liable for any damages
+ arising from the use of this software.
+ .
+ Permission is granted to anyone to use this software for any purpose,
+ including commercial applications, and to alter it and redistribute it
+ freely, subject to the following restrictions:
+ .
+ 1. The origin of this software must not be misrepresented; you must not
+    claim that you wrote the original software. If you use this software
+    in a product, an acknowledgment in the product documentation would be
+    appreciated but is not required.
+ 2. Altered source versions must be plainly marked as such, and must not be
+    misrepresented as being the original software.
+ 3. This notice may not be removed or altered from any source distribution.
+
+License: FSFAP
+ Copying and distribution of this file, with or without modification, are
+ permitted in any medium without royalty provided the copyright notice
+ and this notice are preserved.  This file is offered as-is, without any
+ warranty.

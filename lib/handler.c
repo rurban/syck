@@ -11,6 +11,12 @@
 #include <assert.h>
 extern int syckdebug;
 
+void
+syck_set_debug( int level )
+{
+    syckdebug = level;
+}
+
 SYMID
 syck_hdlr_add_node( SyckParser *p, SyckNode *n )
 {

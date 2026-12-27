@@ -42,11 +42,6 @@
 # endif
 #endif
 
-/* the bison parser debug flag (yydebug), defined in gram.c */
-#ifndef SWIG
-EXPORT extern int syckdebug;
-#endif
-
 #ifdef HAVE_RUBY_ST_H
 #include <ruby.h>
 #else
@@ -628,6 +623,8 @@ EXPORT void syck_parser_error_handler( SyckParser *p, SyckErrorHandler );
 EXPORT void syck_parser_bad_anchor_handler( SyckParser *p, SyckBadAnchorHandler );
 EXPORT void syck_parser_set_input_type( SyckParser *p, enum syck_parser_input input_type );
 EXPORT void syck_parser_set_default_version( SyckParser *p, int major, int minor );
+/* set the bison parser debug flag, syckdebug */
+EXPORT void syck_set_debug( int level );
 int syck_parser_version_ge( const SyckParser *p, int major, int minor );
 int syck_parser_add_tag_directive( SyckParser *p, const char *handle, long hlen,
                                    const char *prefix, long plen );

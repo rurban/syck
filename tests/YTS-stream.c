@@ -25,7 +25,6 @@
 #include <unistd.h>
 
 extern const struct test_node end_node;
-extern int syckdebug;
 
 static FILE *open_path(const char *path, const char *fname) {
     char fn[512];
@@ -48,18 +47,19 @@ int main(int argc, char **argv) {
    struct dirent **files;
    size_t fsize, nread;
    int retval = 0;
-   int n, should_fail = 0, errors;
+   int n, should_fail = 0, errors, debug = 0;
 
    if (argc > 2 && strEQc(argv[1], "--debug")) {
        argc--;
-       syckdebug = 1;
+       debug = 1;
+       syck_set_debug(1);
        strcpy(fn, argv[2]);
    }
    if (argc != 2) {
        fprintf(stderr, "yaml-file argument missing\n");
        exit(1);
    }
-   if (!syckdebug)
+   if (!debug)
        strcpy(fn, argv[1]);
    if (file_exists(fn)) {
        fh = fopen(fn,"r");

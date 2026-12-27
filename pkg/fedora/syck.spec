@@ -9,7 +9,7 @@
 
 Name:           syck
 Version:        0.71
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        YAML 1.0, 1.1 and 1.2 parser and emitter library
 
 # The source is dual MIT or D&R ("Death and Repudiation"); MIT is chosen.
@@ -61,6 +61,8 @@ library link for developing applications that use libsyck.
 %if %{with php}
 %package     -n php-syck
 Summary:        YAML loader and dumper for PHP with libsyck
+# ext/php is under the PHP license 3.01
+License:        PHP-3.01
 Requires:       %{name}%{?_isa} = %{version}-%{release}
 Requires:       php(zend-abi) = %{php_zend_api}
 Requires:       php(api) = %{php_core_api}
@@ -199,6 +201,9 @@ popd
 %{lua_pkgdir}/yaml.lua
 
 %changelog
+* Sun Dec 27 2026 Reini Urban <reini.urban@gmail.com> - 0.71-4
+- php-syck: License PHP-3.01, the license of ext/php
+
 * Sun Dec 27 2026 Reini Urban <reini.urban@gmail.com> - 0.71-3
 - Export syck_set_debug instead of syckdebug, upstream 76a457a: the
   syckdebug declaration broke -Werror builds

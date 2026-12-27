@@ -1,29 +1,78 @@
 #!/bin/bash
-# Update the Fedora and Debian packages of syck after a release.
+# pkg/releaser.sh - update the Fedora and Debian packages of syck after a release
 #
+# SYNOPSIS
 #   pkg/releaser.sh [options] [VERSION]
+#   pkg/releaser.sh -h|--help
 #
-# VERSION defaults to the AC_INIT version of configure.ac. The release and
-# its tag must exist on GitHub.
+# VERSION defaults to the AC_INIT version of configure.ac. The GitHub release
+# VERSION and its tag must exist, unless -n is given.
 #
-# Fedora: bump pkg/fedora/syck.spec to VERSION-1 (or keep it), fetch the
-#   sources, build the SRPM, build it in mock (--mock), as koji scratch
-#   build (--koji), in copr rurban/syck, and upload spec and SRPM to the
-#   GitHub release.
-# Debian: bump pkg/debian/changelog to VERSION+ds-1 (or keep it), build the
-#   source and binary packages in a debian:sid container, with lintian and
-#   autopkgtest. The results are in pkg/debian-out/. With --mentors they are
-#   signed and uploaded to mentors.debian.net.
-#
-# Options:
-#   -n, --no-publish  build only: no copr, koji, GitHub or mentors uploads
+# OPTIONS
+#   -n, --no-publish  build and test only: no copr, koji, GitHub or mentors
+#                     uploads
 #   --mock            also build the SRPM in mock, fedora-rawhide-x86_64
 #   --koji            also do koji scratch builds for rawhide and the newest fNN
-#   --mentors         sign the Debian source with debsign and dput it to mentors
-#   --fedora-only, --debian-only
+#   --mentors         sign the Debian source with debsign and dput it to
+#                     mentors.debian.net
+#   --fedora-only     skip the Debian part
+#   --debian-only     skip the Fedora part
+#   -h, --help        this text
 #
-# Runs on Fedora only: it needs rpmbuild, spectool, copr-cli, koji, gh and
-# podman (rootful, via sudo, for the Debian container).
+# WHAT IT DOES
+#   Fedora, in pkg/fedora:
+#     1. bumps syck.spec to VERSION-1 with rpmdev-bumpspec when the spec has
+#        an older version, and sets yts_commit to the tests/yaml-test-suite
+#        submodule commit
+#     2. downloads the sources with spectool, and runs %prep: it stops when a
+#        patch does not apply anymore, because it is upstream now
+#     3. builds the SRPM; with --mock also the RPMs in mock
+#     4. unless -n: koji scratch builds (--koji), a copr build in rurban/syck,
+#        and uploads syck.spec and the SRPM to the GitHub release VERSION
+#   Debian, in a debian:sid container:
+#     1. bumps pkg/debian/changelog to VERSION+ds-1 with dch when it is older
+#     2. repacks the tag archive to syck_VERSION+ds.orig.tar.xz with
+#        mk-origtargz (Files-Excluded of debian/copyright), and adds the
+#        yaml-test-suite as orig-yts component
+#     3. builds the source and binary packages, runs lintian and autopkgtest
+#     4. copies the results and logs to pkg/debian-out/ (not in git), and
+#        stops on lintian errors or test failures
+#     5. with --mentors and without -n: debsign and dput mentors
+#
+# RELEASING THE NEXT VERSION
+#   1. Release upstream as usual: bump AC_INIT in configure.ac, RELEASE and
+#      ChangeLog, commit, tag VERSION and push. The Github CI release job
+#      creates the GitHub release with syck-VERSION.tar.gz.
+#   2. Drop the package patches which are upstream now:
+#        pkg/fedora:  Patch0 syck-0.71-export-symbols.patch, Source4 (the lua
+#                     README), and the php config.m4 and python setup.py
+#                     seds in %prep, when they are fixed upstream
+#        pkg/debian:  the same patches in debian/patches/ and series
+#      Check with
+#        pkg/releaser.sh -n
+#      which bumps both changelogs and builds and tests everything, without
+#      publishing. Fix and repeat until it passes.
+#   3. Review and commit the bumped pkg/fedora/syck.spec and
+#      pkg/debian/changelog (edit the "Update to"/"New upstream release"
+#      entries if needed). With new or removed library symbols update
+#      pkg/debian/libsyck1.symbols from the dpkg-gensymbols diff in
+#      pkg/debian-out/build.log.
+#   4. Publish:
+#        pkg/releaser.sh --koji --mentors
+#      Fedora: the copr build, koji scratch builds and the GitHub uploads.
+#      Once the package is in Fedora, import the SRPM with
+#        fedpkg clone syck && cd syck && fedpkg import ../syck-*.src.rpm
+#        fedpkg push && fedpkg build   (and for each fNN branch)
+#      Debian: the source is on mentors.debian.net; ask the sponsor to
+#      upload it (ITP #1159355 for the first upload).
+#   5. Commit and push pkg/.
+#
+# REQUIREMENTS
+#   Runs on Fedora only, and stops elsewhere. It needs git, curl, rpmbuild,
+#   spectool, rpmdev-bumpspec (rpmdevtools), copr-cli, gh, koji with a
+#   kerberos ticket (fkinit) for --koji, sudo podman for the Debian
+#   container, and debsign and dput (devscripts, dput) with a mentors
+#   entry in ~/.dput.cf for --mentors.
 set -euo pipefail
 
 die() { echo "releaser: $*" >&2; exit 1; }

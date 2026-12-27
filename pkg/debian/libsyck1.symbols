@@ -1,5 +1,5 @@
 libsyck.so.1 libsyck1 #MINVER#
- * Build-Depends-Package: libsyck-dev
+* Build-Depends-Package: libsyck-dev
  free_any_io@Base 0.71
  st_add_direct@Base 0.71
  st_cleanup_safe@Base 0.71
@@ -106,6 +106,7 @@ libsyck.so.1 libsyck1 #MINVER#
  syck_seq_count@Base 0.71
  syck_seq_empty@Base 0.71
  syck_seq_read@Base 0.71
+ syck_set_debug@Base 0.71
  syck_st_free_nodes@Base 0.71
  syck_str_blow_away_commas@Base 0.71
  syck_str_is_unquotable_integer@Base 0.71
@@ -118,7 +119,6 @@ libsyck.so.1 libsyck1 #MINVER#
  syck_xprivate@Base 0.71
  syck_yaml2byte@Base 0.71
  syck_yaml2byte_handler@Base 0.71
- syckdebug@Base 0.71
  syckerror@Base 0.71
  sycklex@Base 0.71
  try_tag_implicit@Base 0.71

@@ -9,7 +9,7 @@
 
 Name:           syck
 Version:        0.71
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        YAML 1.0, 1.1 and 1.2 parser and emitter library
 
 # The source is dual MIT or D&R ("Death and Repudiation"); MIT is chosen.
@@ -25,7 +25,7 @@ Source2:        %{url}/archive/refs/tags/%{version}.tar.gz#/%{name}-%{version}-e
 Source3:        https://raw.githubusercontent.com/bluebird75/luaunit/LUAUNIT_V3_4/luaunit.lua
 # upstream ext/lua/README.md, added after 0.71
 Source4:        syck-lua-README.md
-# export syck_str_read and syckdebug from the -fvisibility=hidden libsyck.so
+# export syck_str_read and syck_set_debug from the -fvisibility=hidden libsyck.so
 Patch0:         syck-0.71-export-symbols.patch
 
 # configure requires bison, even though the generated gram.c is shipped
@@ -199,6 +199,10 @@ popd
 %{lua_pkgdir}/yaml.lua
 
 %changelog
+* Sun Dec 27 2026 Reini Urban <reini.urban@gmail.com> - 0.71-3
+- Export syck_set_debug instead of syckdebug, upstream 76a457a: the
+  syckdebug declaration broke -Werror builds
+
 * Sun Dec 27 2026 Reini Urban <reini.urban@gmail.com> - 0.71-2
 - Move README.EXT and README.BYTECODE to syck-devel
 - Add the ext/lua README to lua-syck

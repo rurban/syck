@@ -23,10 +23,6 @@ Source1:        https://github.com/yaml/yaml-test-suite/archive/%{yts_commit}/ya
 Source2:        %{url}/archive/refs/tags/%{version}.tar.gz#/%{name}-%{version}-ext.tar.gz
 # the lua test framework, not in Fedora; only used by %%check (BSD-2-Clause)
 Source3:        https://raw.githubusercontent.com/bluebird75/luaunit/LUAUNIT_V3_4/luaunit.lua
-# upstream ext/lua/README.md, added after 0.71
-Source4:        syck-lua-README.md
-# export syck_str_read and syck_set_debug from the -fvisibility=hidden libsyck.so
-Patch0:         syck-0.71-export-symbols.patch
 
 # configure requires bison, even though the generated gram.c is shipped
 BuildRequires:  bison
@@ -96,7 +92,6 @@ mkdir -p tests/yaml-test-suite
 tar xzf %{SOURCE1} -C tests/yaml-test-suite --strip-components=1
 tar xzf %{SOURCE2} --strip-components=1 \
     %{name}-%{version}/ext/php %{name}-%{version}/ext/python %{name}-%{version}/ext/lua
-cp -p %{SOURCE4} ext/lua/README.md
 # link against libsyck of this tree, without an rpath to it
 sed -i '/runtime_library_dirs=/d' ext/python/setup.py
 sed -i 's/PHP_ADD_LIBRARY_WITH_PATH(\$LIBNAME, \$SYCK_DIR\/lib, SYCK_SHARED_LIBADD)/PHP_ADD_LIBRARY($LIBNAME, 1, SYCK_SHARED_LIBADD)/' \

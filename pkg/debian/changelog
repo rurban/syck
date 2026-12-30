@@ -1,3 +1,9 @@
+syck (0.72+ds-1) unstable; urgency=medium
+
+  * New upstream release.
+
+ -- Reini Urban <reini.urban@gmail.com>  Wed, 30 Dec 2026 12:25:12 +0000
+
 syck (0.71+ds-1) unstable; urgency=medium
 
   * Initial release. (Closes: #1159355)

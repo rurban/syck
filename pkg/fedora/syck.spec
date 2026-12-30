@@ -8,8 +8,8 @@
 %endif
 
 Name:           syck
-Version:        0.71
-Release:        4%{?dist}
+Version:        0.72
+Release:        1%{?dist}
 Summary:        YAML 1.0, 1.1 and 1.2 parser and emitter library
 
 # The source is dual MIT or D&R ("Death and Repudiation"); MIT is chosen.
@@ -196,6 +196,9 @@ popd
 %{lua_pkgdir}/yaml.lua
 
 %changelog
+* Wed Dec 30 2026 Reini Urban <reini.urban@gmail.com> - 0.72-1
+- Update to 0.72
+
 * Sun Dec 27 2026 Reini Urban <reini.urban@gmail.com> - 0.71-4
 - php-syck: License PHP-3.01, the license of ext/php
 

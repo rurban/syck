@@ -1,4 +1,16 @@
 --- %YAML:1.0
+- version: 0.72
+  date: 2026-12-30
+  changes:
+  - Export syck_str_read, and syck_set_debug() to set the bison debug
+    flag. syckdebug is not declared in syck.h anymore, which failed with
+    -Werror=redundant-decls. Shared-only builds with -fvisibility=hidden
+    link the tests and yts-stream now.
+  - lua: add a README.
+  - Add Fedora and Debian packaging in pkg/, and pkg/releaser.sh to update
+    and publish the packages after a release.
+  - CI: pin the actions with gh actions-lock, and always run on push.
+
 - version: 0.71
   date: 2026-12-24
   changes:

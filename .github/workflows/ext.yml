@@ -7,17 +7,10 @@ on:
       - master
       - smoke/*
       - gh/*
-    paths-ignore:
-      - README
-      - README.BYTECODE
-      - README.EXT
-      - CHANGELOG
-      - COPYING
-      - TODO
-      - RELEASE
   pull_request:
     branches:
       - '*'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

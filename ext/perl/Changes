@@ -1,3 +1,9 @@
+1.37 unreleased
+
+- Require perl 5.010. With 5.8.x Syck.xs does not compile: perly.h
+  defines a YYSTYPE type, which conflicts with the one of libsyck.
+- Makefile.PL: build only the known sources, no stray *.c files.
+
 1.36 Oct 10 2025
 
 - Address memory corruption leading to 'str' value being set on empty keys

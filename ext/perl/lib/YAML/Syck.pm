@@ -6,7 +6,7 @@ use strict;
 
 our ( $Headless, $SingleQuote, $ImplicitBinary, $ImplicitTyping, $ImplicitUnicode, $UseCode, $LoadCode, $DumpCode, $DeparseObject );
 
-use 5.006;
+use 5.010;
 use Exporter;
 use XSLoader ();
 

@@ -68,10 +68,10 @@ if (-f "../../lib/syck.c") {
     $DEFINE .= " -DHAVE_CONFIG_H";
 }
 
-# One liner stolen from inc/Module/Install/Compiler.pm
+# The known sources only, no stray *.c files in the directory
 my $c_files = join ' ',
     map { substr( $_, 0, -2 ) . $Config::Config{_o} }
-    ( glob("*.c"), ( -e 'Syck.c' ? () : 'Syck.c' ) );
+    ( 'Syck.c', map { $_ eq 'syck.c' ? 'syck_lib.c' : $_ } grep { /\.c$/ } @SYCK_FILES );
 
 WriteMakefile(
     NAME               => 'YAML::Syck',

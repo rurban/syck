@@ -128,6 +128,10 @@ please use the `YAML::XS` module instead.
 The current implementation bundles libsyck source code; if your system has a
 site-wide shared libsyck, it will _not_ be used.
 
+Perl 5.8.x is not supported: its `perly.h` defines a `YYSTYPE` type, which
+conflicts with the `YYSTYPE` union of libsyck, so `Syck.xs` fails to
+compile. Perl 5.10 or later is required.
+
 Tag names such as `!!perl/hash:Foo` is blessed into the package `Foo`, but
 the `!hs/foo` and `!!hs/Foo` tags are blessed into `hs::Foo`.  Note that
 this holds true even if the tag contains non-word characters; for example,

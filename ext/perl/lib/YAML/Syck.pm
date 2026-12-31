@@ -260,6 +260,10 @@ please use the C<YAML::XS> module instead.
 The current implementation bundles libsyck source code; if your system has a
 site-wide shared libsyck, it will I<not> be used.
 
+Perl 5.8.x is not supported: its F<perly.h> defines a C<YYSTYPE> type, which
+conflicts with the C<YYSTYPE> union of libsyck, so F<Syck.xs> fails to
+compile. Perl 5.10 or later is required.
+
 Tag names such as C<!!perl/hash:Foo> is blessed into the package C<Foo>, but
 the C<!hs/foo> and C<!!hs/Foo> tags are blessed into C<hs::Foo>.  Note that
 this holds true even if the tag contains non-word characters; for example,

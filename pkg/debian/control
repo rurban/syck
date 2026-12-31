@@ -17,8 +17,8 @@ Build-Depends: debhelper-compat (= 13),
                python3-setuptools
 Standards-Version: 4.7.4
 Homepage: https://github.com/rurban/syck
-Vcs-Browser: https://github.com/rurban/syck/tree/master/pkg/debian
-Vcs-Git: https://github.com/rurban/syck.git
+Vcs-Browser: https://salsa.debian.org/rurban/syck
+Vcs-Git: https://salsa.debian.org/rurban/syck.git
 
 Package: libsyck1
 Architecture: any

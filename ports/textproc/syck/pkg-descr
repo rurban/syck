@@ -1,0 +1,7 @@
+Syck is a YAML 1.0, 1.1 and 1.2 parser and emitter written in C, for
+scripting language bindings. It parses YAML 1.2 by default and passes
+the YAML test suite; a YAML 1.0 or 1.1 version directive selects the
+older specs.
+
+It loads a YAML document into a C structure which can be easily
+translated into a scripting language's native data types.
